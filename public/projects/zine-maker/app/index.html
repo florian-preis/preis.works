@@ -142,6 +142,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
 /* Printer setup dialog */
 .setup .step { display: grid; gap: 8px; justify-items: start; }
 .btn:disabled { opacity: .4; cursor: default; border-color: var(--line); }
+/* a button whose label changes (Delete, then Confirm) keeps the width of its longer label */
+.btn.swap { display: inline-grid; }
+.btn.swap > span { grid-area: 1 / 1; text-align: center; }
+.btn.swap > span + span, .btn.swap.armed > span:first-child { visibility: hidden; }
+.btn.swap.armed > span + span { visibility: visible; }
 .measure { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: center; width: 100%; }
 .measure svg { width: 112px; height: auto; display: block; }
 .measure svg .sheet { fill: var(--sheet); stroke: var(--faint); stroke-width: 1; }
@@ -658,6 +663,19 @@ function save() { saveLocal(); markDirty(); }
 
 const stored = load();
 let state = stored || defaultState();
+// The printer setup belongs to this browser, not to a zine, so it has its own key: every zine and every open tab
+// reads the same setup, and saving a zine can never overwrite it. A setup saved inside an older zine moves here.
+const PRINTER_KEY = 'zine-maker-printer';
+function loadPrinter(fallback) {
+  try {
+    const raw = localStorage.getItem(PRINTER_KEY);
+    if (raw) { const p = JSON.parse(raw) || {}; return { A4: p.A4 || null, A3: p.A3 || null }; }
+  } catch (e) { /* storage unavailable */ }
+  return { A4: (fallback && fallback.A4) || null, A3: (fallback && fallback.A3) || null };
+}
+function savePrinter() { try { localStorage.setItem(PRINTER_KEY, JSON.stringify(state.printer)); } catch (e) { /* storage unavailable */ } }
+state.printer = loadPrinter(state.printer);
+savePrinter();
 const photos = new Map();   // id -> { id, name, url, w, h, thumb, trayUrl, bytes }
 let selected = 1;
 let tab = 'zine';
@@ -1498,6 +1516,7 @@ function onChange(path) {
   if (['format', 'paper', 'bookletPages', 'poster.on'].includes(path)) {
     if (selected === POSTER && !posterOn()) selected = 1;
     syncPages(); buildGrid(); renderEditors(); renderTray();
+    if (path === 'paper' && needsOwnSetup()) toast(`${state.paper} needs its own printer setup. The ${otherPaper()} setup doesn't apply to it.`);
   } else if (['marginMm', 'titleFont', 'smallFont', 'captionFont', 'pageNumbers'].includes(path)) invalidate('all');
   else if (path.startsWith('cover.')) invalidate(state.back.mode === 'colophon' && state.back.bg === 'cover' ? [1, N] : [1]);
   else if (path.startsWith('back.')) { invalidate([N]); if (path === 'back.mode') { renderEditors(); renderTray(); } }
@@ -1658,8 +1677,11 @@ function sheetMap(g) {
 }
 function syncPrinting() {
   const g = geom(), T = sheetMap(g), M = printerModel(state.printer[state.paper]);
-  $('#printerStatus').textContent = M ? `Printer set up for ${state.paper}, frames from ${fmtMm(minFrameOf(M))} mm` : `Printer not set up for ${state.paper}`;
-  $('#printerBtn').textContent = M ? 'Change' : 'Set up';
+  const other = otherPaper(), otherSet = !!printerModel(state.printer[other], other);
+  $('#printerStatus').textContent = M ? `Printer set up for ${state.paper}, frames from ${fmtMm(minFrameOf(M))} mm`
+    : otherSet ? `Printer set up for ${other} only. ${state.paper} needs its own setup.` : `Printer not set up for ${state.paper}`;
+  $('#printerStatus').classList.toggle('warn', !M && otherSet);
+  $('#printerBtn').textContent = M ? 'Change' : `Set up ${state.paper}`;
   const need = M ? minFrameOf(M) : 0, low = !!M && frameMm(g) < need - 1e-9;
   $('#frameWarn').hidden = !low;
   if (low) {
@@ -1668,12 +1690,20 @@ function syncPrinting() {
   }
   return T;
 }
+const otherPaper = () => (state.paper === 'A4' ? 'A3' : 'A4');
+// only the other paper size is set up: its setup doesn't apply to this one
+const needsOwnSetup = () => !printerModel(state.printer[state.paper]) && !!printerModel(state.printer[otherPaper()], otherPaper());
 function useMinFrame() {
   const M = printerModel(state.printer[state.paper]); if (!M) return;
   state.marginMm = Math.max(minFrameOf(M), Number(state.marginMm) || 0); onChange('marginMm');
 }
 function bindPrinting() {
-  $('#printerBtn').addEventListener('click', printerSetup);
+  $('#printerBtn').addEventListener('click', () => printerSetup());
+  // a setup made in another tab shows up here too
+  window.addEventListener('storage', e => {
+    if (e.key !== PRINTER_KEY) return;
+    state.printer = loadPrinter(state.printer); syncControls(); invalidate('all');
+  });
   $('#frameFix').addEventListener('click', () => { useMinFrame(); if (!$('#overlay').hidden) openExport(); });
 }
 
@@ -1690,7 +1720,7 @@ function describePrinter(M, paper) {
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${parts[parts.length - 1]}` : parts[0];
   return `Your printer ${list}. Exports will print at true size, with a white frame of at least ${fmtMm(minFrameOf(M))} mm.`;
 }
-function printerSetup() {
+function printerSetup(after) {
   const paper = state.paper, saved = state.printer[paper], inputs = {};
   const field = (e, i, ph) => {
     const inp = el('input', { type: 'number', min: '0', max: '60', step: '0.5', inputmode: 'decimal', placeholder: ph,
@@ -1725,18 +1755,19 @@ function printerSetup() {
   }
   useBtn.addEventListener('click', () => {
     if (!readings) return;
-    state.printer[paper] = readings;
+    state.printer[paper] = readings; savePrinter();
     const M = printerModel(readings, paper), need = minFrameOf(M), raised = (Number(state.marginMm) || 0) < need;
     if (raised) state.marginMm = need;
     onChange('marginMm'); closeOverlay();
     toast(`Printer set up for ${paper}.${raised ? ` White frame set to ${fmtMm(need)} mm.` : ''}`);
+    if (after) after();
   });
   const actions = [];
   if (saved) actions.push(el('button', { type: 'button', class: 'btn', text: 'Remove setup', onclick: () => {
-    state.printer[paper] = null; onChange('marginMm'); closeOverlay(); toast(`Printer setup removed for ${paper}.`); } }));
-  actions.push(el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: closeOverlay }), useBtn);
-  overlay('Printer setup', el('div', { class: 'setup', style: 'display:grid;gap:14px' },
-    el('p', { class: 'hint', text: `Some printers leave out the edge of the page or shrink it, so folds miss the gaps and outer photos get cut. Measure yours once and every ${paper} export is corrected. The setup is saved in this browser.` }),
+    state.printer[paper] = null; savePrinter(); onChange('marginMm'); closeOverlay(); toast(`Printer setup removed for ${paper}.`); } }));
+  actions.push(el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => (after ? after() : closeOverlay()) }), useBtn);
+  overlay(`Printer setup, ${paper}`, el('div', { class: 'setup', style: 'display:grid;gap:14px' },
+    el('p', { class: 'hint', text: `Some printers leave out the edge of the page or shrink it, so folds miss the gaps and outer photos get cut. Measure yours once and every ${paper} export is corrected. Printers can treat A4 and A3 differently, so each paper size has its own setup, saved in this browser.` }),
     el('ol', {},
       el('li', {}, el('div', { class: 'step' }, el('span', { text: 'Print the test sheet with the printer and settings you will use for your zine.' }), dl)),
       el('li', {}, el('div', { class: 'step' }, el('span', { text: "At each edge, hold a ruler's 0 exactly on the edge of the paper. Read where the grey bar starts and where the black line is." }),
@@ -1850,6 +1881,8 @@ function openExport() {
       (empty ? ` ${empty} of ${photoPageCount()} photo pages ${empty > 1 ? 'are' : 'is'} still empty.` : '') }),
     cut ? el('div', { class: 'row between' }, el('p', { class: 'hint warn', text: `Your printer cuts what is in red. A white frame of ${fmtMm(need)} mm keeps everything on the page.` }),
       el('button', { type: 'button', class: 'btn small', text: `Use ${fmtMm(need)} mm`, onclick: () => { useMinFrame(); openExport(); } })) : null,
+    needsOwnSetup() ? el('div', { class: 'row between' }, el('p', { class: 'hint warn', text: `Your printer is set up for ${otherPaper()} only. Set it up for ${state.paper} too, or the margins of this print will be off.` }),
+      el('button', { type: 'button', class: 'btn small', text: `Set up ${state.paper}`, onclick: () => printerSetup(openExport) })) : null,
     host);
   overlay('Print preview', body, [
     el('button', { type: 'button', class: 'btn', text: 'Back to editing', onclick: closeOverlay }),
@@ -2169,10 +2202,14 @@ function libCard(r) {
   const cur = r.id === state.id, title = r.title || 'Untitled';
   const fmt = { fold: 'Fold zine', quarter: 'Quarter-fold zine', booklet: `Booklet, ${r.pages} pages` }[r.format] || 'Zine';
   const n = r.placed || 0;
-  const del = el('button', { type: 'button', class: 'btn small', text: 'Delete' });
+  const del = el('button', { type: 'button', class: 'btn small swap', 'aria-label': `Delete ${title}` }, el('span', { text: 'Delete' }), el('span', { text: 'Confirm' }));
   let armed = 0;
   del.addEventListener('click', async () => {
-    if (!armed) { del.textContent = 'Delete for good?'; armed = setTimeout(() => { armed = 0; del.textContent = 'Delete'; }, 3500); return; }
+    if (!armed) {
+      del.classList.add('armed'); del.setAttribute('aria-label', `Confirm deleting ${title}`);
+      armed = setTimeout(() => { armed = 0; del.classList.remove('armed'); del.setAttribute('aria-label', `Delete ${title}`); }, 3500);
+      return;
+    }
     clearTimeout(armed); del.disabled = true;
     await deleteZine(r.id); openLibrary();
   });
