@@ -142,6 +142,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
 /* Printer setup dialog */
 .setup .step { display: grid; gap: 8px; justify-items: start; }
 .btn:disabled { opacity: .4; cursor: default; border-color: var(--line); }
+/* a button whose label changes (Delete, then Confirm) keeps the width of its longer label */
+.btn.swap { display: inline-grid; }
+.btn.swap > span { grid-area: 1 / 1; text-align: center; }
+.btn.swap > span + span, .btn.swap.armed > span:first-child { visibility: hidden; }
+.btn.swap.armed > span + span { visibility: visible; }
 .measure { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: center; width: 100%; }
 .measure svg { width: 112px; height: auto; display: block; }
 .measure svg .sheet { fill: var(--sheet); stroke: var(--faint); stroke-width: 1; }
@@ -185,7 +190,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
 .drop.over { border-color: var(--text); background: var(--panel); }
 .drop p { margin: 0; font-size: 12px; color: var(--muted); }
 .thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; min-height: 96px; align-items: center; }
-.thumbs:empty::before { content: "Photos you add appear here. Drag them onto any page."; font-size: 12px; color: var(--muted); }
+.thumbs:empty::before { content: "Added photos appear here. Drag them onto a page."; font-size: 12px; color: var(--muted); }
 .thumb { position: relative; flex: none; width: 76px; height: 76px; border-radius: 8px; overflow: hidden; background: var(--panel); cursor: grab; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .thumb .used { position: absolute; left: 4px; bottom: 4px; font-size: 10px; background: rgba(255,255,255,.85); color: #2b2b29; border-radius: 4px; padding: 0 4px; }
@@ -340,7 +345,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
       <div class="group" data-show="format=booklet">
         <div class="label"><label for="in-pages">Pages</label><output data-out="bookletPages"></output></div>
         <input type="range" id="in-pages" min="8" max="128" step="4" data-k="bookletPages">
-        <p class="hint">The inside of the front and back cover stays blank, so the cover sheet can go on card.</p>
+        <p class="hint">The inside covers stay blank, so the cover sheet can be printed on card.</p>
       </div>
       <div class="group" data-show="format=booklet">
         <h3>Page numbers</h3>
@@ -349,7 +354,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
           <button type="button" data-v="centre">Centred</button>
           <button type="button" data-v="outside">Outside</button>
         </div>
-        <p class="hint">Bottom of each photo page, in the caption typeface. Page 1 is the first page with a photo.</p>
+        <p class="hint">Set at the foot of each photo page in the caption typeface. Numbering starts at the first photo page.</p>
       </div>
       <hr>
       <div class="group">
@@ -377,7 +382,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
       <div class="group">
         <h3>Printing</h3>
         <label class="label" for="in-margin">White frame</label>
-        <div class="row"><div class="unit"><input type="number" id="in-margin" min="0" max="25" step="0.5" inputmode="decimal" data-k="marginMm"><span>mm</span></div><span class="hint">on every page, all four sides</span></div>
+        <div class="unit"><input type="number" id="in-margin" min="0" max="25" step="0.5" inputmode="decimal" data-k="marginMm"><span>mm</span></div>
         <div class="row between" id="frameWarn" hidden><p class="hint warn" id="frameWarnText"></p><button type="button" class="btn small" id="frameFix"></button></div>
         <div class="row between"><p class="hint" id="printerStatus"></p><button type="button" class="btn small" id="printerBtn">Set up</button></div>
         <label class="check"><input type="checkbox" id="in-guides" data-k="guides"> Print fold and cut guides</label>
@@ -407,7 +412,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
         </div>
         <button type="button" class="btn primary" id="shuffleBtn">Shuffle</button>
       </div>
-      <p class="hint" data-show="cover.mode=blank">Nothing prints behind the text, so you can print the cover on coloured card.</p>
+      <p class="hint" data-show="cover.mode=blank">Text only, for printing the cover on coloured card.</p>
       <div class="group" id="coloursGroup">
         <h3>Colours</h3>
         <div class="presets" id="presets"></div>
@@ -481,14 +486,14 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
           <button type="button" data-v="photo">Photo page</button>
         </div>
       </div>
-      <p class="hint" id="backBookletHint">Booklets always close with the colophon, so the back can go on card with the cover.</p>
+      <p class="hint" id="backBookletHint">Booklets always end with the colophon. It shares the cover sheet, so both can be printed on card.</p>
       <div class="group" id="colophonGroup">
         <div class="label">Background</div>
         <div class="seg" data-k="back.bg" id="seg-backbg">
           <button type="button" data-v="cover">Continue cover</button>
           <button type="button" data-v="plain">Blank</button>
         </div>
-        <label class="label" for="in-colophon">Colophon, set from the bottom left</label>
+        <label class="label" for="in-colophon">Colophon, aligned bottom left</label>
         <textarea id="in-colophon" rows="2" data-k="back.text"></textarea>
         <div class="label">Text colour</div>
         <div class="seg" data-k="back.ink" id="seg-backink">
@@ -519,7 +524,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
       <div class="thumbs" id="thumbs"></div>
     </div>
     <div class="tray-actions">
-      <span class="hint">Double-click a spread to look closer.</span>
+      <span class="hint">Double-click a spread to enlarge it.</span>
       <button type="button" class="btn small" id="fillBtn">Fill empty pages</button>
       <button type="button" class="btn small" id="clearBtn">Clear pages</button>
     </div>
@@ -658,6 +663,19 @@ function save() { saveLocal(); markDirty(); }
 
 const stored = load();
 let state = stored || defaultState();
+// The printer setup belongs to this browser, not to a zine, so it has its own key: every zine and every open tab
+// reads the same setup, and saving a zine can never overwrite it. A setup saved inside an older zine moves here.
+const PRINTER_KEY = 'zine-maker-printer';
+function loadPrinter(fallback) {
+  try {
+    const raw = localStorage.getItem(PRINTER_KEY);
+    if (raw) { const p = JSON.parse(raw) || {}; return { A4: p.A4 || null, A3: p.A3 || null }; }
+  } catch (e) { /* storage unavailable */ }
+  return { A4: (fallback && fallback.A4) || null, A3: (fallback && fallback.A3) || null };
+}
+function savePrinter() { try { localStorage.setItem(PRINTER_KEY, JSON.stringify(state.printer)); } catch (e) { /* storage unavailable */ } }
+state.printer = loadPrinter(state.printer);
+savePrinter();
 const photos = new Map();   // id -> { id, name, url, w, h, thumb, trayUrl, bytes }
 let selected = 1;
 let tab = 'zine';
@@ -707,14 +725,14 @@ function pageSizeName() {
 function impose() {
   const N = count();
   if (state.format === 'fold') {
-    const zine = { label: posterOn() ? 'Side 1, the zine' : 'One sheet, single-sided', slots: [
+    const zine = { label: posterOn() ? 'Side 1, zine' : 'One sheet, single-sided', slots: [
       [5, 0, 0, 1], [4, 1, 0, 1], [3, 2, 0, 1], [2, 3, 0, 1],
       [6, 0, 1, 0], [7, 1, 1, 0], [8, 2, 1, 0], [1, 3, 1, 0]] };
-    return posterOn() ? [zine, { label: 'Side 2, the secret poster', poster: true, slots: [[POSTER, 0, 0, 0]] }] : [zine];
+    return posterOn() ? [zine, { label: 'Side 2, secret poster', poster: true, slots: [[POSTER, 0, 0, 0]] }] : [zine];
   }
   if (state.format === 'quarter') return [
     { label: 'Side 1, cover side', slots: [[5, 0, 0, 1], [4, 1, 0, 1], [8, 0, 1, 0], [1, 1, 1, 0]] },
-    { label: 'Side 2, printed on the back', slots: [[3, 0, 0, 1], [6, 1, 0, 1], [2, 0, 1, 0], [7, 1, 1, 0]] }];
+    { label: 'Side 2, back', slots: [[3, 0, 0, 1], [6, 1, 0, 1], [2, 0, 1, 0], [7, 1, 1, 0]] }];
   const sides = [];
   for (let s = 0; s < N / 4; s++) {
     sides.push({ label: `Sheet ${s + 1}, front`, slots: [[N - 2 * s, 0, 0, 0], [1 + 2 * s, 1, 0, 0]] });
@@ -1330,7 +1348,7 @@ function swapPages(a, b) {
 async function loadImage(url) { const img = new Image(); img.src = url; await img.decode(); return img; }
 async function addFiles(fileList, n, slot) {
   const files = [...fileList].filter(f => /^image\//.test(f.type));
-  if (!files.length) { toast('Those files are not images.'); return; }
+  if (!files.length) { toast('Only image files can be added.'); return; }
   const ids = [];
   let at = 0;
   for (const f of files) {
@@ -1358,7 +1376,7 @@ async function addFiles(fileList, n, slot) {
   const placed = fillEmpty(ids);
   renderTray(); renderEditors(); save();
   const left = ids.length - placed;
-  toast(left > 0 ? `${left} photo${left > 1 ? 's' : ''} kept in the tray. All pages are full.` : 'Photos added.');
+  toast(left > 0 ? `All pages are full. ${left} photo${left > 1 ? 's' : ''} left in the tray.` : 'Photos added.');
 }
 function usedIds() {
   const u = new Map(), N = count();
@@ -1384,10 +1402,10 @@ function placePhoto(id, n, slot, quiet) {
     if (!quiet) { select(POSTER); renderTray(); renderEditors(); save(); }
     return;
   }
-  if (n === 1) { toast('The cover takes no photo. Drop photos on the inner pages.'); return; }
+  if (n === 1) { toast('The cover has no photo. Drop photos on the inner pages.'); return; }
   if (isBlankPage(n)) { toast('The inside of the cover stays blank in booklets.'); return; }
   if (n === N) {
-    if (isBooklet()) { toast('Booklets close with the colophon, so the back takes no photo.'); return; }
+    if (isBooklet()) { toast('In booklets, the back cover is the colophon and has no photo.'); return; }
     state.back.mode = 'photo'; syncControls();
   }
   const p = pageObj(n);
@@ -1434,7 +1452,7 @@ function pageEditor(host, page, n) {
       segBtns([['single', 'One photo'], ['stack', 'Two stacked']], page.layout, v => { page.layout = v; re(); })),
     el('div', { class: 'group' }, el('div', { class: 'label', text: 'Fit' }),
       segBtns([['auto', 'Auto'], ['fill', 'Fill frame'], ['fit', 'Whole photo']], page.fit, v => { page.fit = v; re(); }),
-      el('p', { class: 'hint', text: 'Auto fills the frame with portrait photos and shows landscape photos whole. Stacked photos fill two equal boxes and may be cropped slightly.' })),
+      el('p', { class: 'hint', text: 'Auto: portrait photos fill the frame, landscape photos are shown in full. Stacked photos are cropped to two equal boxes.' })),
   );
   for (let i = 0; i < slotsShown; i++) {
     const sl = page.slots[i], ph = sl.photo && photos.get(sl.photo);
@@ -1460,7 +1478,7 @@ function renderEditors() {
     const ph = state.poster.photo && photos.get(state.poster.photo);
     host.textContent = '';
     host.append(el('div', { class: 'group' }, el('h3', { text: 'Secret poster' }),
-      el('p', { class: 'hint', text: 'Fills the back of the sheet inside the white frame. Portrait photos are turned to fill it.' })),
+      el('p', { class: 'hint', text: 'Fills the back of the sheet within the white frame. Portrait photos are rotated by 90°.' })),
       el('div', { class: 'slotrow' },
         el('div', { class: 'ph' }, ph ? el('img', { src: ph.trayUrl, alt: '' }) : 'Photo'),
         el('div', { class: 'meta' }, ph
@@ -1471,8 +1489,8 @@ function renderEditors() {
   else {
     host.textContent = '';
     host.append(el('p', { class: 'hint', text: isBlankPage(selected)
-      ? 'This is the inside of the cover. It stays blank in booklets, so the cover sheet can be printed on card.'
-      : 'Select an inner page to change its layout and captions.' }));
+      ? 'Inside cover. Left blank in booklets, so the cover sheet can be printed on card.'
+      : 'Select an inner page to edit its layout and captions.' }));
   }
   pageEditor($('#backEditor'), backMode() === 'photo' ? state.back.page : null, N);
 }
@@ -1498,6 +1516,7 @@ function onChange(path) {
   if (['format', 'paper', 'bookletPages', 'poster.on'].includes(path)) {
     if (selected === POSTER && !posterOn()) selected = 1;
     syncPages(); buildGrid(); renderEditors(); renderTray();
+    if (path === 'paper' && needsOwnSetup()) toast(`No printer setup for ${state.paper} yet. The ${otherPaper()} setup only applies to ${otherPaper()}.`);
   } else if (['marginMm', 'titleFont', 'smallFont', 'captionFont', 'pageNumbers'].includes(path)) invalidate('all');
   else if (path.startsWith('cover.')) invalidate(state.back.mode === 'colophon' && state.back.bg === 'cover' ? [1, N] : [1]);
   else if (path.startsWith('back.')) { invalidate([N]); if (path === 'back.mode') { renderEditors(); renderTray(); } }
@@ -1545,8 +1564,8 @@ function syncControls() {
   $('#c1wrap').hidden = !grad;
   $('#c2wrap').hidden = !grad || !state.cover.useC2;
   const g = geom();
-  $('#sizeHint').textContent = `Each page is ${pageSizeName()}, ${fmtMm(g.pw)} × ${fmtMm(g.ph)} mm.` +
-    (g.duplex ? ' Needs a printer that prints on both sides.' : posterOn() ? ' Prints on both sides of one sheet.' : ' Prints on one side of one sheet.');
+  $('#sizeHint').textContent = `Page size ${pageSizeName()}, ${fmtMm(g.pw)} × ${fmtMm(g.ph)} mm.` +
+    (g.duplex ? ' Requires double-sided printing.' : posterOn() ? ' One sheet, printed on both sides.' : ' One sheet, printed on one side.');
 }
 function buildPresets() {
   const host = $('#presets');
@@ -1658,49 +1677,59 @@ function sheetMap(g) {
 }
 function syncPrinting() {
   const g = geom(), T = sheetMap(g), M = printerModel(state.printer[state.paper]);
-  $('#printerStatus').textContent = M ? `Printer set up for ${state.paper}, frames from ${fmtMm(minFrameOf(M))} mm` : `Printer not set up for ${state.paper}`;
-  $('#printerBtn').textContent = M ? 'Change' : 'Set up';
+  const other = otherPaper(), otherSet = !!printerModel(state.printer[other], other);
+  $('#printerStatus').textContent = M ? `Printer set up for ${state.paper}. Minimum frame ${fmtMm(minFrameOf(M))} mm.`
+    : otherSet ? `No printer setup for ${state.paper} yet. The ${other} setup does not apply.` : `No printer setup for ${state.paper}`;
+  $('#printerStatus').classList.toggle('warn', !M && otherSet);
+  $('#printerBtn').textContent = M ? 'Change' : `Set up ${state.paper}`;
   const need = M ? minFrameOf(M) : 0, low = !!M && frameMm(g) < need - 1e-9;
   $('#frameWarn').hidden = !low;
   if (low) {
-    $('#frameWarnText').textContent = `Edges get cut below ${fmtMm(need)} mm.`;
-    $('#frameFix').textContent = `Use ${fmtMm(need)} mm`;
+    $('#frameWarnText').textContent = `Below ${fmtMm(need)} mm, the outer edges are cut off.`;
+    $('#frameFix').textContent = `Set to ${fmtMm(need)} mm`;
   }
   return T;
 }
+const otherPaper = () => (state.paper === 'A4' ? 'A3' : 'A4');
+// only the other paper size is set up: its setup doesn't apply to this one
+const needsOwnSetup = () => !printerModel(state.printer[state.paper]) && !!printerModel(state.printer[otherPaper()], otherPaper());
 function useMinFrame() {
   const M = printerModel(state.printer[state.paper]); if (!M) return;
   state.marginMm = Math.max(minFrameOf(M), Number(state.marginMm) || 0); onChange('marginMm');
 }
 function bindPrinting() {
-  $('#printerBtn').addEventListener('click', printerSetup);
+  $('#printerBtn').addEventListener('click', () => printerSetup());
+  // a setup made in another tab shows up here too
+  window.addEventListener('storage', e => {
+    if (e.key !== PRINTER_KEY) return;
+    state.printer = loadPrinter(state.printer); syncControls(); invalidate('all');
+  });
   $('#frameFix').addEventListener('click', () => { useMinFrame(); if (!$('#overlay').hidden) openExport(); });
 }
 
-// a few words on what the readings say about the printer
+// what the measurements say about the printer, as a short readout
 function describePrinter(M, paper) {
   const [H, W] = PAPER[paper], pct = k => `${(Math.round(k * 1000) / 10).toFixed(1)}%`, parts = [];
-  if (Math.abs(M.kx - 1) > 0.002 || Math.abs(M.ky - 1) > 0.002) parts.push(`shrinks pages to ${pct(M.kx)} across and ${pct(M.ky)} down`);
+  parts.push(Math.abs(M.kx - 1) > 0.002 || Math.abs(M.ky - 1) > 0.002 ? `Scale ${pct(M.kx)} across, ${pct(M.ky)} down.` : 'Scale 100%.');
   const dx = M.ox + M.kx * W / 2 - W / 2, dy = M.oy + M.ky * H / 2 - H / 2, shift = [];
-  if (Math.abs(dx) >= 0.3) shift.push(`${fmtMm(Math.abs(dx))} mm to the ${dx > 0 ? 'right' : 'left'}`);
-  if (Math.abs(dy) >= 0.3) shift.push(`${fmtMm(Math.abs(dy))} mm ${dy > 0 ? 'low' : 'high'}`);
-  if (shift.length) parts.push(`places them ${shift.join(' and ')}`);
+  if (Math.abs(dx) >= 0.3) shift.push(`${fmtMm(Math.abs(dx))} mm ${dx > 0 ? 'right' : 'left'}`);
+  if (Math.abs(dy) >= 0.3) shift.push(`${fmtMm(Math.abs(dy))} mm ${dy > 0 ? 'down' : 'up'}`);
+  parts.push(shift.length ? `Offset ${shift.join(', ')}.` : 'No offset.');
   const e = Object.values(M.edge), lo = Math.min(...e), hi = Math.max(...e);
-  parts.push(hi < 0.3 ? 'prints right to the edge' : `can't print the outer ${hi - lo >= 0.5 ? `${fmtMm(lo)} to ${fmtMm(hi)}` : fmtMm(hi)} mm`);
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${parts[parts.length - 1]}` : parts[0];
-  return `Your printer ${list}. Exports will print at true size, with a white frame of at least ${fmtMm(minFrameOf(M))} mm.`;
+  parts.push(hi < 0.3 ? 'Prints to the edge.' : `Unprintable border ${hi - lo >= 0.5 ? `${fmtMm(lo)} to ${fmtMm(hi)}` : fmtMm(hi)} mm.`);
+  return `${parts.join(' ')} Exports are corrected to true size. Minimum white frame: ${fmtMm(minFrameOf(M))} mm.`;
 }
-function printerSetup() {
+function printerSetup(after) {
   const paper = state.paper, saved = state.printer[paper], inputs = {};
   const field = (e, i, ph) => {
     const inp = el('input', { type: 'number', min: '0', max: '60', step: '0.5', inputmode: 'decimal', placeholder: ph,
-      'aria-label': `${EDGES.find(x => x[0] === e)[1]}: ${i ? 'black line' : 'grey starts'}, mm` });
+      'aria-label': `${EDGES.find(x => x[0] === e)[1]}: ${i ? 'black line' : 'grey bar'}, mm` });
     if (saved && saved[e] && isFinite(saved[e][i])) inp.value = String(saved[e][i]);
     inp.addEventListener('input', update);
     (inputs[e] = inputs[e] || [])[i] = inp;
     return el('span', { class: 'unit' }, inp, el('span', { text: 'mm' }));
   };
-  const grid = el('div', { class: 'mgrid' }, el('span'), el('span', { class: 'hd', text: 'Grey starts' }), el('span', { class: 'hd', text: 'Black line' }),
+  const grid = el('div', { class: 'mgrid' }, el('span'), el('span', { class: 'hd', text: 'Grey bar' }), el('span', { class: 'hd', text: 'Black line' }),
     EDGES.flatMap(([e, name]) => [el('span', { text: name }), field(e, 0, '0'), field(e, 1, String(SETUP_LINE))]));
   const sketch = el('div');
   sketch.innerHTML = `<svg viewBox="0 0 112 80" aria-hidden="true"><rect class="sheet" x="0.5" y="0.5" width="111" height="79" rx="1"/>
@@ -1710,8 +1739,8 @@ function printerSetup() {
     <rect class="gbar" x="53" y="67" width="6" height="12"/><line class="ln" x1="51" y1="67" x2="61" y2="67"/>
     <text x="66" y="11">Top</text><text x="66" y="75">Bottom</text><text x="16" y="31">Left</text><text x="96" y="31" text-anchor="end">Right</text></svg>`;
   const result = el('p', { class: 'note' });
-  const useBtn = el('button', { type: 'button', class: 'btn primary', text: 'Use these settings' });
-  const dl = el('button', { type: 'button', class: 'btn small', text: `Download the ${paper} test sheet`, onclick: () => testSheet(paper) });
+  const useBtn = el('button', { type: 'button', class: 'btn primary', text: 'Save setup' });
+  const dl = el('button', { type: 'button', class: 'btn small', text: `Download ${paper} test sheet`, onclick: () => testSheet(paper) });
   let readings = null;
   function update() {
     const m = {}; let filled = 0;
@@ -1719,27 +1748,28 @@ function printerSetup() {
     const M = filled === 8 ? printerModel(m, paper) : null;
     readings = M ? m : null;
     useBtn.disabled = !M;
-    result.textContent = filled < 8 ? 'Enter all eight readings to see what your printer does.'
+    result.textContent = filled < 8 ? 'Enter all eight measurements to calculate the correction.'
       : M ? describePrinter(M, paper)
-      : `These readings don't add up. Check that you measured from the edge of the paper: the black lines should be about ${SETUP_LINE} mm in, and the grey should start before the line.`;
+      : `These measurements don't fit together. Measure from the edge of the paper: the black line should be about ${SETUP_LINE} mm in, and the grey bar should start before it.`;
   }
   useBtn.addEventListener('click', () => {
     if (!readings) return;
-    state.printer[paper] = readings;
+    state.printer[paper] = readings; savePrinter();
     const M = printerModel(readings, paper), need = minFrameOf(M), raised = (Number(state.marginMm) || 0) < need;
     if (raised) state.marginMm = need;
     onChange('marginMm'); closeOverlay();
     toast(`Printer set up for ${paper}.${raised ? ` White frame set to ${fmtMm(need)} mm.` : ''}`);
+    if (after) after();
   });
   const actions = [];
   if (saved) actions.push(el('button', { type: 'button', class: 'btn', text: 'Remove setup', onclick: () => {
-    state.printer[paper] = null; onChange('marginMm'); closeOverlay(); toast(`Printer setup removed for ${paper}.`); } }));
-  actions.push(el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: closeOverlay }), useBtn);
-  overlay('Printer setup', el('div', { class: 'setup', style: 'display:grid;gap:14px' },
-    el('p', { class: 'hint', text: `Some printers leave out the edge of the page or shrink it, so folds miss the gaps and outer photos get cut. Measure yours once and every ${paper} export is corrected. The setup is saved in this browser.` }),
+    state.printer[paper] = null; savePrinter(); onChange('marginMm'); closeOverlay(); toast(`Printer setup removed for ${paper}.`); } }));
+  actions.push(el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => (after ? after() : closeOverlay()) }), useBtn);
+  overlay(`Printer setup, ${paper}`, el('div', { class: 'setup', style: 'display:grid;gap:14px' },
+    el('p', { class: 'hint', text: `Corrects ${paper} exports for your printer's scaling, offset, and printable area. A4 and A3 are set up separately, and the setup is saved in this browser.` }),
     el('ol', {},
-      el('li', {}, el('div', { class: 'step' }, el('span', { text: 'Print the test sheet with the printer and settings you will use for your zine.' }), dl)),
-      el('li', {}, el('div', { class: 'step' }, el('span', { text: "At each edge, hold a ruler's 0 exactly on the edge of the paper. Read where the grey bar starts and where the black line is." }),
+      el('li', {}, el('div', { class: 'step' }, el('span', { text: 'Print the test sheet with the same printer and print settings as your zines.' }), dl)),
+      el('li', {}, el('div', { class: 'step' }, el('span', { text: 'At each edge, measure from the edge of the paper to the start of the grey bar and to the black line.' }),
         el('div', { class: 'measure' }, sketch.firstChild, grid)))),
     result), actions);
   update();
@@ -1760,10 +1790,9 @@ async function testSheet(paper = state.paper) {
   ctx.font = `600 ${4.2 * s}px ${FONT_CSS.inter}`;
   ctx.fillText(`zine maker printer test sheet, ${paper}`, cx * s, (cy - 16) * s);
   ctx.font = `400 ${3.2 * s}px ${FONT_CSS.inter}`; ctx.textAlign = 'left';
-  const steps = ['1. Print this page with the printer and settings you will use for your zine.',
-    "2. At each edge, hold a ruler's 0 exactly on the edge of the paper.",
-    '3. Read where the grey bar starts and where the black line is, in mm.',
-    '4. Enter the eight readings under Printing, Printer setup, in the zine maker.'];
+  const steps = ['1. Print this page with the same printer and print settings as your zines.',
+    '2. At each edge, measure from the edge of the paper to the start of the grey bar and to the black line.',
+    '3. Enter the eight measurements in the zine maker, under Layout, Printing.'];
   const x0 = cx * s - Math.max(...steps.map(l => ctx.measureText(l).width)) / 2;
   steps.forEach((l, i) => ctx.fillText(l, x0, (cy - 6 + i * 5.4) * s));
   ctx.font = `600 ${3.2 * s}px ${FONT_CSS.inter}`;
@@ -1843,13 +1872,15 @@ function openExport() {
   const host = el('div', { class: 'sheets' });
   const T = sheetMap(g), M = printerModel(state.printer[state.paper]), need = M ? minFrameOf(M) : 0;
   const cut = !!M && frameMm(g) < need - 1e-9;
-  const how = T.set ? 'Use the same printer and settings as for your test sheet.' : 'Print at actual size (100%).';
+  const how = T.set ? 'Use the same printer and print settings as for the test sheet.' : 'Print at actual size (100%).';
   const body = el('div', { style: 'display:grid;gap:14px' },
     el('p', { class: 'note', text: `${state.paper} ${g.sw > g.sh ? 'landscape' : 'portrait'}, ${impose().length} sheet side${impose().length > 1 ? 's' : ''}. ${dup} ${how}` +
-      (T.set ? ' The hatched edge is what your printer leaves out.' : '') + ' The grey page numbers are only in this preview.' +
-      (empty ? ` ${empty} of ${photoPageCount()} photo pages ${empty > 1 ? 'are' : 'is'} still empty.` : '') }),
-    cut ? el('div', { class: 'row between' }, el('p', { class: 'hint warn', text: `Your printer cuts what is in red. A white frame of ${fmtMm(need)} mm keeps everything on the page.` }),
-      el('button', { type: 'button', class: 'btn small', text: `Use ${fmtMm(need)} mm`, onclick: () => { useMinFrame(); openExport(); } })) : null,
+      (T.set ? ' Hatched areas are outside the printable area.' : '') + ' Grey page numbers appear in this preview only.' +
+      (empty ? ` ${empty} of ${photoPageCount()} photo pages ${empty > 1 ? 'are' : 'is'} empty.` : '') }),
+    cut ? el('div', { class: 'row between' }, el('p', { class: 'hint warn', text: `Red areas will be cut off. Set the white frame to at least ${fmtMm(need)} mm.` }),
+      el('button', { type: 'button', class: 'btn small', text: `Set to ${fmtMm(need)} mm`, onclick: () => { useMinFrame(); openExport(); } })) : null,
+    needsOwnSetup() ? el('div', { class: 'row between' }, el('p', { class: 'hint warn', text: `No printer setup for ${state.paper} yet, so the margins of this print will be off. The ${otherPaper()} setup does not apply.` }),
+      el('button', { type: 'button', class: 'btn small', text: `Set up ${state.paper}`, onclick: () => printerSetup(openExport) })) : null,
     host);
   overlay('Print preview', body, [
     el('button', { type: 'button', class: 'btn', text: 'Back to editing', onclick: closeOverlay }),
@@ -1863,7 +1894,7 @@ async function exportPdf() {
   if (exporting) return;
   exporting = true; previewRun++;
   const bar = el('i'), status = el('p', { class: 'hint', text: 'Preparing…' });
-  overlay('Making your PDF', el('div', { style: 'display:grid;gap:10px' }, status, el('div', { class: 'progress' }, bar)), []);
+  overlay('Creating PDF', el('div', { style: 'display:grid;gap:10px' }, status, el('div', { class: 'progress' }, bar)), []);
   try {
     await fontsReady;
     const g = geom(), sides = impose(), mmPt = 72 / 25.4, pxMm = DPI / 25.4;
@@ -1917,20 +1948,20 @@ async function exportPdf() {
       }
       pages.push({ w: g.sw * mmPt, h: g.sh * mmPt, images, ops });
     }
-    status.textContent = 'Packing the PDF…';
+    status.textContent = 'Writing PDF…';
     const blob = buildPdf(pages);
     const slug = (state.cover.title || 'zine').toLowerCase().replace(/[^a-z0-9æøåäöüß]+/gi, '-').replace(/^-|-$/g, '') || 'zine';
     const fmt = { fold: 'fold-zine', quarter: 'quarter-fold', booklet: `booklet-${count()}p` }[state.format];
     await offerDownload(`${slug}-${fmt}-${state.paper}.pdf`, blob);
   } catch (e) {
-    closeOverlay(); toast('The PDF could not be made. Try fewer pages, or close other tabs to free memory.');
+    closeOverlay(); toast('PDF export failed. Try fewer pages, or close other tabs to free up memory.');
   } finally { exporting = false; }
 }
 async function offerDownload(filename, blob) {
   const mb = (blob.size / 1048576).toFixed(1);
   const url = URL.createObjectURL(blob);
   const a = el('a', { href: url, download: filename, class: 'btn primary', text: `Download ${mb} MB` });
-  overlay('Your PDF is ready', el('p', { class: 'hint', text: filename }), [a, el('button', { type: 'button', class: 'btn', text: 'Close', onclick: closeOverlay })]);
+  overlay('PDF ready', el('p', { class: 'hint', text: filename }), [a, el('button', { type: 'button', class: 'btn', text: 'Close', onclick: closeOverlay })]);
 }
 
 /* ---------- folding help ---------- */
@@ -1944,7 +1975,7 @@ function foldHelp() {
         : 'Print the PDF at actual size (100%), not "fit to page".',
       `Lay the sheet landscape, ${side} up. Fold it in half from top to bottom, crease, and open it again.`,
       'Fold it in half from left to right, crease, and open it again.',
-      'Fold the left and right edges in to meet the middle crease, crease, and open again. You now have eight panels. If your printer shrank the print slightly, crease through the small printed marks instead, so the folds fall between the pages.',
+      'Fold the left and right edges in to meet the middle crease, crease, and open again. You now have eight panels. If the print came out slightly small, crease through the printed marks instead.',
       'Fold it in half from left to right once more. Starting at the fold, cut along the dashed line as far as the next crease.',
       `Open the sheet and fold the top half backwards behind the bottom half, so the ${poster ? 'zine' : 'printing'} is on the outside.`,
       'Hold the two ends and push them towards each other. The cut opens into a diamond, then a cross. Keep pushing until the pages close into a booklet, then wrap the cover round to the front.',
@@ -1970,7 +2001,7 @@ function foldHelp() {
   }[state.format].filter(Boolean);
   overlay('How to fold', el('div', { style: 'display:grid;gap:12px' },
     el('ol', {}, steps.map(t => el('li', { text: t }))),
-    el('p', { class: 'note', text: `Pages are ${pageSizeName()} (${fmtMm(g.pw)} × ${fmtMm(g.ph)} mm). If your printer dialog offers "fit to page" or "shrink", turn it off. If the folds still miss the gaps or the outer edges get cut, set up your printer under Printing in the Layout tab.` })));
+    el('p', { class: 'note', text: `Page size ${pageSizeName()}, ${fmtMm(g.pw)} × ${fmtMm(g.ph)} mm. Turn off "fit to page" or "shrink" in the print dialog. If the folds still miss the gaps or the outer edges are cut, set up your printer under Layout, Printing.` })));
 }
 
 /* ---------- library ----------
@@ -2058,7 +2089,7 @@ async function restorePhotos(zineId, order) {
   try { recs = await idb('photos', 'readonly', o => o.index('zine').getAll(zineId)); } catch (e) { return; }
   const byId = new Map(recs.map(r => [r.id, r])), first = (order || []).filter(id => byId.has(id));
   const ids = [...first, ...recs.map(r => r.id).filter(id => !first.includes(id))];
-  if (ids.length > 3) progress(`Opening ${ids.length} photos…`);
+  if (ids.length > 3) progress(`Loading ${ids.length} photos…`);
   for (const id of ids) {
     if (state.id !== zineId) return;                        // another zine was opened meanwhile
     const r = byId.get(id);
@@ -2097,7 +2128,7 @@ async function openZine(id) {
   closeOverlay();
   if (id === state.id) return;
   const rec = await idbGet('zines', id).catch(() => null);
-  if (!rec) { toast('That zine could not be opened.'); return; }
+  if (!rec) { toast('This zine could not be opened.'); return; }
   const next = hydrate(rec.state);
   next.id = rec.id; next.created = rec.created || next.created;
   await switchTo(next, false);
@@ -2121,7 +2152,7 @@ async function newZine(from) {
     ['mode', 'bg', 'ink', 'inkCustom', 'text'].forEach(k => { next.back[k] = src.back[k]; });
   }
   await switchTo(next, !!from);
-  if (from) toast('New zine started from the last one. Add your photos.');
+  if (from) toast('New zine created with the same design.');
 }
 async function deleteZine(id) {
   try {
@@ -2131,7 +2162,7 @@ async function deleteZine(id) {
       return null;
     });
     await idb('zines', 'readwrite', o => o.delete(id));
-  } catch (e) { toast('That zine could not be deleted.'); return; }
+  } catch (e) { toast('This zine could not be deleted.'); return; }
   if (id !== state.id) return;
   // the zine open now was deleted: open the most recent other one, or start a blank one
   LIB.dirty = false;
@@ -2150,7 +2181,7 @@ function editedWhen(ts) {
 }
 async function openLibrary() {
   if (!LIB.ok) {
-    overlay('Your zines', el('p', { class: 'hint', text: "This browser doesn't let the zine maker keep zines, for example in a private window. The zine open now works as before, but it isn't kept." }));
+    overlay('Your zines', el('p', { class: 'hint', text: "This browser doesn't allow saving zines, for example in a private window. You can still edit and export the current zine, but it won't be saved." }));
     return;
   }
   await flushZine();
@@ -2160,7 +2191,7 @@ async function openLibrary() {
   const total = recs.reduce((t, r) => t + (r.bytes || 0), 0);
   const body = el('div', { style: 'display:grid;gap:16px' },
     el('div', { class: 'row between' },
-      el('p', { class: 'hint', text: `Kept in this browser as you work. ${recs.length} zine${recs.length > 1 ? 's' : ''}, ${fmtMB(total)}.` }),
+      el('p', { class: 'hint', text: `Saved automatically in this browser. ${recs.length} zine${recs.length > 1 ? 's' : ''}, ${fmtMB(total)}.` }),
       el('button', { type: 'button', class: 'btn small', text: 'New zine', onclick: () => newZine(null) })),
     el('div', { class: 'lib' }, recs.map(libCard)));
   overlay('Your zines', body, null, true);
@@ -2169,10 +2200,14 @@ function libCard(r) {
   const cur = r.id === state.id, title = r.title || 'Untitled';
   const fmt = { fold: 'Fold zine', quarter: 'Quarter-fold zine', booklet: `Booklet, ${r.pages} pages` }[r.format] || 'Zine';
   const n = r.placed || 0;
-  const del = el('button', { type: 'button', class: 'btn small', text: 'Delete' });
+  const del = el('button', { type: 'button', class: 'btn small swap', 'aria-label': `Delete ${title}` }, el('span', { text: 'Delete' }), el('span', { text: 'Confirm' }));
   let armed = 0;
   del.addEventListener('click', async () => {
-    if (!armed) { del.textContent = 'Delete for good?'; armed = setTimeout(() => { armed = 0; del.textContent = 'Delete'; }, 3500); return; }
+    if (!armed) {
+      del.classList.add('armed'); del.setAttribute('aria-label', `Confirm deleting ${title}`);
+      armed = setTimeout(() => { armed = 0; del.classList.remove('armed'); del.setAttribute('aria-label', `Delete ${title}`); }, 3500);
+      return;
+    }
     clearTimeout(armed); del.disabled = true;
     await deleteZine(r.id); openLibrary();
   });
@@ -2182,7 +2217,7 @@ function libCard(r) {
     el('div', { class: 'zc-meta' },
       el('b', { text: title }),
       el('span', { text: `${fmt}, ${r.paper}, ${n} photo${n === 1 ? '' : 's'}` }),
-      el('span', { text: cur ? 'Open now' : `Edited ${editedWhen(r.updated)}` })),
+      el('span', { text: cur ? 'Currently open' : `Edited ${editedWhen(r.updated)}` })),
     el('div', { class: 'zc-actions' },
       el('button', { type: 'button', class: 'btn small', text: 'New from this', onclick: () => newZine(r.state) }), del));
 }
@@ -2235,7 +2270,7 @@ function boot() {
   main.addEventListener('drop', e => { drop.classList.remove('over'); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
   $('#fillBtn').addEventListener('click', () => {
     const used = usedIds(), free = [...photos.keys()].filter(id => !used.has(id));
-    if (!free.length) { toast(photos.size ? 'Every photo is already on a page.' : 'Add some photos first.'); return; }
+    if (!free.length) { toast(photos.size ? 'Every photo is already on a page.' : 'Add photos first.'); return; }
     const n = fillEmpty(free); renderTray(); renderEditors(); save();
     toast(n ? `Placed ${n} photo${n > 1 ? 's' : ''}.` : 'No empty pages left.');
   });
@@ -2243,7 +2278,7 @@ function boot() {
     state.pages.forEach(p => p.slots.forEach(s => { s.photo = null; }));
     state.back.page.slots.forEach(s => { s.photo = null; });
     state.poster.photo = null;
-    invalidate('all'); renderTray(); renderEditors(); save(); toast('Photos removed from the pages. They are still in the tray.');
+    invalidate('all'); renderTray(); renderEditors(); save(); toast('Pages cleared. The photos are still in the tray.');
   });
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (zoomIdx !== null) openZoom(zoomIdx); invalidate('all'); }, 150); });
