@@ -1,0 +1,12 @@
+[
+{"id": "eu", "name": "Europe"},
+{"id": "mena", "name": "Middle East and North Africa"},
+{"id": "ssa", "name": "Sub-Saharan Africa"},
+{"id": "steppe", "name": "Steppe and Central Asia"},
+{"id": "sa", "name": "South Asia"},
+{"id": "ea", "name": "East Asia"},
+{"id": "sea", "name": "Southeast Asia and Oceania"},
+{"id": "na", "name": "North America"},
+{"id": "meso", "name": "Mesoamerica"},
+{"id": "sam", "name": "South America"}
+]

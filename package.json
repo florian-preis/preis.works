@@ -7,8 +7,9 @@
     "previews": "node scripts/build-og.mjs",
     "prepare-images": "npm run veil && npm run previews",
     "dev": "npm run prepare-images && astro dev",
-    "build": "npm run prepare-images && astro build",
-    "preview": "astro preview"
+    "build": "npm run prepare-images && npm run history-atlas:check && astro build",
+    "preview": "astro preview",
+    "history-atlas:check": "node scripts/history-atlas/check-data.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.4",

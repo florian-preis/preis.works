@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World history atlas</title>
+<meta name="description" content="A timeline of world history from 70,000 BCE to today, with ten regions side by side.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/literata-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/atlas.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>World history atlas</h1>
+  <div class="zoom" role="group" aria-label="Zoom">
+    <button id="zoom-out" aria-label="Zoom out">−</button>
+    <button id="zoom-in" aria-label="Zoom in">+</button>
+  </div>
+</header>
+<main class="stage">
+  <div class="scroller" id="scroller">
+    <div class="track" id="track" tabindex="0" aria-label="Timeline. Left and right arrow keys move the date line."></div>
+  </div>
+  <aside class="panel" id="panel" aria-live="polite" hidden></aside>
+</main>
+</body>
+</html>
