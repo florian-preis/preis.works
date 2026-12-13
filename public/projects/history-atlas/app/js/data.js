@@ -10,10 +10,17 @@ async function get(name) {
 }
 
 export async function loadData() {
-  const [regions, eras, sources] = await Promise.all([get('regions'), get('eras'), get('sources')]);
+  const [regions, eras, sources, events, people, links, slices] = await Promise.all(
+    ['regions', 'eras', 'sources', 'events', 'people', 'links', 'slices'].map(get),
+  );
   return {
     regions,
     eras,
+    events,
+    people,
+    links,
+    slices,
+    era: Object.fromEntries(eras.map(e => [e.id, e])),
     regionName: Object.fromEntries(regions.map(r => [r.id, r.name])),
     source: Object.fromEntries(sources.map(s => [s.id, s])),
   };

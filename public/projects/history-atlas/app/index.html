@@ -13,10 +13,16 @@
 </head>
 <body>
 <header class="top">
-  <h1>World history atlas</h1>
+  <h1><button class="home" id="home">World history atlas</button><span class="crumb" id="crumb" hidden></span></h1>
+  <div class="tools">
+  <div class="search">
+    <input id="q" type="search" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search eras, events, people, links, and time slices" aria-controls="results">
+    <ul class="results" id="results" role="listbox" hidden></ul>
+  </div>
   <div class="zoom" role="group" aria-label="Zoom">
     <button id="zoom-out" aria-label="Zoom out">−</button>
     <button id="zoom-in" aria-label="Zoom in">+</button>
+  </div>
   </div>
 </header>
 <main class="stage">
