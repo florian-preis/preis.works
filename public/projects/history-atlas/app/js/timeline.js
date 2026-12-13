@@ -163,7 +163,7 @@ export function createTimeline({ track, scroller, mini, regions, eras, events, p
       add(wide.flatMap(e => (e.parts || []).filter(p => p.id).map(p => ({ ...p, key: p.id }))).filter(inView).sort(byStart), 'part');
       add(events.filter(e => e.regions.includes(r.id) && inView(e) && shown(e, r.id)).map(e => ({ ...e, key: e.id })).sort(byStart), 'event');
       add(people.filter(p => p.region === r.id && inView(p) && shown(p, r.id)).map(p => ({ ...p, key: p.id })).sort(byStart), 'person');
-      html += `<section class="lane${ri % 2 ? ' alt' : ''}" style="height:${top + 10}px"><h2 class="rname">${esc(r.name)}</h2>${body}</section>`;
+      html += `<section class="lane" style="height:${top + 10}px"><h2 class="rname">${esc(r.name)}</h2>${body}</section>`;
     });
     html += `<div class="cur${cyIn ? '' : ' off'}" id="cur" style="left:${cx}px"></div><svg class="links" id="links" aria-hidden="true"></svg>`;
     track.innerHTML = html;

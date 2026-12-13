@@ -39,15 +39,62 @@ function cite(src) {
   return `${esc(src.author)}, <i>${title}</i>. ${esc(where)}.`;
 }
 
+// Key figures of a time slice: tiles, two small charts across all slices, and shares of world GDP.
+const money = b => (b >= 1000 ? `$${(b / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })} trillion` : `$${b} billion`);
+function figuresOf(rec, data) {
+  const st = rec.stats;
+  if (!st) return '';
+  const when = st.year ? ` (${st.year})` : '';
+  const tiles = [
+    ['World population', rec.population],
+    st.gdp && ['World GDP' + when, money(st.gdp)],
+    st.gdppc && ['GDP per person' + when, `$${st.gdppc.toLocaleString('en-GB')}`],
+    st.city && ['Largest city', `${st.city[0]}, ${st.city[1]}`],
+  ].filter(Boolean);
+  const all = data.slices.filter(s => s.stats);
+  const label = s => s.name.replace('The world in ', '');
+  // A small line chart across slices, on a log scale, with the current slice marked.
+  const chart = (title, key, fmtv) => {
+    const pts = all.filter(s => s.stats[key]);
+    if (pts.length < 2 || !rec.stats[key]) return '';
+    const W = 340, H = 70, L = 4, R = 4, T = 12, B = 16;
+    const lo = Math.log(Math.min(...pts.map(s => s.stats[key])));
+    const hi = Math.log(Math.max(...pts.map(s => s.stats[key])));
+    const x = i => L + (i / (pts.length - 1)) * (W - L - R);
+    const y = v => T + (1 - (Math.log(v) - lo) / (hi - lo || 1)) * (H - T - B);
+    const line = pts.map((s, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(s.stats[key]).toFixed(1)}`).join('');
+    const i = pts.indexOf(rec);
+    const cx = x(i), cy = y(rec.stats[key]);
+    const anchor = i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle';
+    return `<figure class="spark"><figcaption>${esc(title)}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">
+      <path d="${line}"/>${pts.map((s, j) => `<circle class="pt" cx="${x(j)}" cy="${y(s.stats[key])}" r="2"/>`).join('')}
+      <circle class="now" cx="${cx}" cy="${cy}" r="4"/><text x="${cx}" y="${Math.max(9, cy - 7)}" text-anchor="${anchor}">${esc(fmtv(rec.stats[key]))}</text>
+      <text class="ax" x="${L}" y="${H - 2}">${esc(label(pts[0]))}</text><text class="ax" x="${W - R}" y="${H - 2}" text-anchor="end">${esc(label(pts.at(-1)))}</text></svg></figure>`;
+  };
+  const shares = st.shares ? (() => {
+    const parts = Object.entries(st.shares);
+    const rest = Math.max(0, 100 - parts.reduce((a, [, v]) => a + v, 0));
+    const seg = [...parts, ['Rest of the world', rest]];
+    return `<figure class="shares"><figcaption>Share of world GDP${esc(when)}</figcaption><div class="bar">${seg.map(([k, v], j) => `<i class="s${j}" style="width:${v}%" title="${esc(k)} ${v}%"></i>`).join('')}</div>
+      <ul>${seg.map(([k, v], j) => `<li><b class="s${j}"></b>${esc(k)} <span>${v}%</span></li>`).join('')}</ul></figure>`;
+  })() : '';
+  return `<div class="stats">${tiles.map(([k, v]) => `<div class="tile"><span>${esc(k)}</span>${esc(v)}</div>`).join('')}</div>
+    ${chart('World population, millions', 'pop', v => v >= 1000 ? `${(v / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })} billion` : `${v} million`)}
+    ${chart('GDP per person, 1990 dollars', 'gdppc', v => `$${v.toLocaleString('en-GB')}`)}
+    ${shares}
+    ${st.gdp || rec.stats.gdppc ? '<p class="fnote">GDP in 1990 international dollars, after Angus Maddison. His estimates begin in 1 CE; the slices for 1800 and 1900 use his benchmarks for 1820 and 1913.</p>' : ''}`;
+}
+
 // A time slice: what each region looked like at one date, in timeline order.
 function renderSlice(panel, rec, data, onClose) {
   const srcs = (rec.sources || []).map(id => data.source[id]).filter(Boolean);
   panel.innerHTML = `
     ${HEAD}
     <h2>${esc(rec.name)}</h2>
-    <p class="meta">World population ${esc(rec.population)}</p>
+    <p class="meta">The world at one date, region by region</p>
+    ${figuresOf(rec, data)}
     ${data.regions.filter(r => rec.regions[r.id]).map(r => `<h3>${esc(r.name)}</h3><p>${esc(rec.regions[r.id])}</p>`).join('')}
-    ${srcs.length ? `<div class="src">Sources<ol>${srcs.map(x => `<li>${cite(x)}</li>`).join('')}</ol></div>` : ''}`;
+    ${sources(srcs)}`;
   open(panel, onClose);
 }
 
@@ -60,9 +107,35 @@ function figures(media) {
     </figure>`).join('');
 }
 
-// A list of entries that open when clicked: the links of an era, or the eras of a link.
+// A list of entries that open when clicked. Long lists show the first eight and fold the rest away.
+const row = sub => r => `<li><button data-pick="${esc(r.id)}">${esc(r.name)}</button><span>${esc(sub(r))}</span></li>`;
 function picks(items, sub) {
-  return `<ul class="picks">${items.map(r => `<li><button data-pick="${esc(r.id)}">${esc(r.name)}</button><span>${esc(sub(r))}</span></li>`).join('')}</ul>`;
+  const head = `<ul class="picks">${items.slice(0, 8).map(row(sub)).join('')}</ul>`;
+  if (items.length <= 8) return head;
+  return `${head}<details class="more"><summary>${items.length - 8} more</summary><ul class="picks">${items.slice(8).map(row(sub)).join('')}</ul></details>`;
+}
+
+// Further pictures sit in a strip of thumbnails; a tap opens one large.
+function gallery(media) {
+  if (!media.length) return '';
+  return `<div class="strip">${media.map((m, i) => `<button class="thumb" data-fig="${i}" aria-label="${esc(m.title)}"><img src="${esc(m.src)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.remove()"></button>`).join('')}</div>`;
+}
+
+// Sources fold away behind a single line.
+function sources(srcs) {
+  if (!srcs.length) return '';
+  return `<details class="src"><summary>Sources <span>${srcs.length}</span></summary><ol>${srcs.map(x => `<li>${cite(x)}</li>`).join('')}</ol></details>`;
+}
+
+function lightbox(m) {
+  const box = document.createElement('div');
+  box.className = 'lightbox';
+  box.innerHTML = `<figure><img src="${esc(m.src)}" alt="${esc(m.title)}"><figcaption>${esc(m.title)}, ${esc(m.date)}<span><a href="${esc(m.link)}" rel="noopener">${esc(m.credit)}</a>. ${esc(m.licence)}.</span></figcaption></figure><button class="close" aria-label="Close">×</button>`;
+  const shut = () => { box.remove(); document.removeEventListener('keydown', key, true); };
+  const key = ev => { if (ev.key === 'Escape') { ev.stopImmediatePropagation(); shut(); } };
+  box.addEventListener('click', ev => { if (!ev.target.closest('a')) shut(); });
+  document.addEventListener('keydown', key, true);
+  document.body.append(box);
 }
 
 // hit is { type: 'era' | 'part' | 'event' | 'person' | 'link' | 'slice', rec } or null; a part also carries its era.
@@ -105,13 +178,14 @@ export function renderPanel(panel, hit, data, { onClose, onFit, onPick }) {
     ${subs.length ? `<h3>Sub-periods</h3>${picks(subs, p => fmtRange(p))}` : ''}
     ${scope?.evs.length ? `<h3>${type === 'era' ? 'Key events' : 'Events'}</h3>${picks(scope.evs, x => fmtRange(x))}` : ''}
     ${scope?.pps.length ? `<h3>${type === 'era' ? 'Key people' : 'People'}</h3>${picks(scope.pps, x => x.role)}` : ''}
-    ${figures(media.slice(1))}
+    ${gallery(media.slice(1))}
     ${conn.length ? `<h3>Connections</h3>${picks(conn, l => `${LINK_TYPES[l.type]}, ${fmtRange(l)}`)}` : ''}
     ${joined.length ? `<h3>Connects</h3>${picks(joined, e => `${data.regionName[e.region]}, ${fmtRange(e)}`)}` : ''}
     ${rec.misconception ? `<div class="note"><h3>Common misconception</h3><p>${esc(rec.misconception)}</p></div>` : ''}
     ${rec.debate && !sec.debates ? `<h3>Still debated</h3><p>${esc(rec.debate)}</p>` : ''}
-    ${srcs.length ? `<div class="src">Sources<ol>${srcs.map(x => `<li>${cite(x)}</li>`).join('')}</ol></div>` : ''}`;
+    ${sources(srcs)}`;
   open(panel, onClose);
+  for (const t of panel.querySelectorAll('[data-fig]')) t.onclick = () => lightbox(media[1 + +t.dataset.fig]);
   const go = panel.querySelector('#go');
   if (go) go.onclick = () => onFit(rec.id);
   for (const b of panel.querySelectorAll('[data-pick]')) b.onclick = () => onPick(b.dataset.pick);
