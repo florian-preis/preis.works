@@ -1,0 +1,10 @@
+{
+  "name": "World history atlas",
+  "short_name": "History atlas",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#F3F2EF",
+  "theme_color": "#F3F2EF",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

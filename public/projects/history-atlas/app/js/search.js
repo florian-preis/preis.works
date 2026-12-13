@@ -1,5 +1,5 @@
 // Search across eras, events, people, links, and time slices by name.
-// Events and people only show in an era view, so picking one opens the era it falls in.
+// Picking a result selects it and zooms the timeline to it.
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fold = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -44,31 +44,14 @@ export function createSearch({ input, list, data, timeline, fmtRange }) {
 
   function close() { list.hidden = true; list.innerHTML = ''; hits = []; at = -1; }
 
-  // The era an event or person belongs to: the era in its region that covers its date, states first.
-  function eraFor(e) {
-    const r = e.rec;
-    const reg = r.region || r.regions[0];
-    const y = r.end == null ? r.start : Math.round((r.start + Math.min(r.end, 2026)) / 2);
-    const covering = data.eras.filter(x => x.region === reg && x.start <= y && x.end > y);
-    return (covering.find(x => x.kind === 'state' || x.kind === 'modern' || x.kind === 'colonial') || covering[0])?.id || null;
-  }
 
   function pick(e) {
     if (!e) return;
     close();
     input.value = '';
     input.blur();
-    if (e.type === 'part') {
-      timeline.setView(e.rec.id, true);
-    } else if (e.type === 'event' || e.type === 'person') {
-      const [a, b] = timeline.domain;
-      const visible = timeline.view && e.rec.start <= b && (e.rec.end ?? e.rec.start) >= a;
-      if (!visible) timeline.setView(eraFor(e), true);
-    } else if (e.type === 'era' && timeline.view) {
-      const [a, b] = timeline.domain;
-      if (e.rec.end < a || e.rec.start > b) timeline.setView(null, true);
-    }
     timeline.select(e.rec.id);
+    timeline.fit(e.rec.id);
   }
 
   input.addEventListener('input', show);

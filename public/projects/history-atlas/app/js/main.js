@@ -6,87 +6,86 @@ import { fmtRange } from './scale.js';
 
 const $ = id => document.getElementById(id);
 const TITLE = 'World history atlas';
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const wide = matchMedia('(min-width: 901px)');
 
 async function start() {
   const data = await loadData();
   const panel = $('panel');
-  const crumb = $('crumb');
 
   const timeline = createTimeline({
     track: $('track'),
     scroller: $('scroller'),
+    mini: $('mini'),
     regions: data.regions,
     eras: data.eras,
     events: data.events,
     people: data.people,
     links: data.links,
     slices: data.slices,
+    // The side panel covers the right of the timeline on wide screens; on narrow screens it is a sheet at the bottom.
+    panelWidth: () => (wide.matches && !panel.hidden ? panel.offsetWidth : 0),
     onChange: sync,
   });
 
-  // Addresses: #era-id opens an entry in the overview; #era-id/ opens that era's view;
-  // #era-id/item-id opens an entry inside the era view. They can be bookmarked or shared.
+  // The address holds the selected entry (#id), so a view can be bookmarked or shared.
   function sync() {
-    const { view, selected } = timeline;
-    renderPanel(panel, timeline.lookup(selected), data, {
-      view,
+    const id = timeline.selected;
+    const hit = timeline.lookup(id);
+    renderPanel(panel, hit, data, {
       onClose: () => timeline.select(null),
-      onView: id => timeline.setView(id),
-      onPick: id => timeline.select(id),
+      onFit: x => timeline.fit(x),
+      onPick: x => timeline.select(x),
     });
-    const v = view && timeline.lookup(view);
-    crumb.hidden = !v;
-    crumb.innerHTML = !v ? '' : v.type === 'part'
-      ? `<button class="up" data-view="${esc(v.era.id)}">${esc(v.era.name)}</button><span class="sl"> / </span>${esc(v.rec.name)}`
-      : esc(v.rec.name);
-    document.title = v ? `${v.rec.name} · ${TITLE}` : TITLE;
-    const hash = view ? `#${view}/${selected || ''}` : selected ? `#${selected}` : '';
+    document.title = hit ? `${hit.rec.name} · ${TITLE}` : TITLE;
+    const hash = id ? `#${id}` : '';
     if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname);
   }
 
   function fromHash() {
-    const [a, b] = decodeURIComponent(location.hash.slice(1)).split('/');
-    timeline.setView(b === undefined ? null : a, true);
-    timeline.select((b === undefined ? a : b) || null);
+    const id = decodeURIComponent(location.hash.slice(1)).split('/').filter(Boolean).pop() || null;
+    if (!timeline.lookup(id)) return;
+    timeline.select(id);
+    timeline.fit(id);
   }
 
   createSearch({ input: $('q'), list: $('results'), data, timeline, fmtRange });
-  $('home').onclick = () => timeline.setView(null);
-  crumb.onclick = ev => { const b = ev.target.closest('[data-view]'); if (b) timeline.setView(b.dataset.view); };
+  $('home').onclick = () => { timeline.select(null); timeline.reset(); };
   $('zoom-in').onclick = () => timeline.zoomBy(1);
   $('zoom-out').onclick = () => timeline.zoomBy(-1);
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || document.activeElement === $('q')) return;
+    if (timeline.selected) timeline.select(null);
+    else timeline.reset();
+  });
 
-  // Full screen uses the browser's full-screen mode where it exists (iPad Safari, desktop) and
-  // always hides the title so the timeline gets the whole screen. Esc or the button leaves it.
+  // Full screen: the browser's full-screen mode where it exists, and in any case the header shrinks
+  // to a slim bar. The page leaves full screen only through the button or the browser's own exit.
   const root = document.documentElement;
   const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const ICON = { off: 'M12 3h5v5M8 17H3v-5', on: 'M17 8h-5V3M3 12h5v5' };
   const setFull = on => {
     document.body.classList.toggle('full', on);
     $('full').setAttribute('aria-pressed', on);
     $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
-    // Two diagonal arrows: pointing out to enter full screen, pointing in to leave it.
-    $('full').querySelector('path').setAttribute('d', on ? 'M17 9h-6V3M11 9l6-6M3 11h6v6M9 11l-6 6' : 'M11 3h6v6M17 3l-6 6M9 17H3v-6M3 17l6-6');
+    $('full').querySelector('path').setAttribute('d', on ? ICON.on : ICON.off);
   };
   $('full').onclick = () => {
     const on = !document.body.classList.contains('full');
-    if (on) (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {});
-    else if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+    if (on) {
+      const req = root.requestFullscreen || root.webkitRequestFullscreen;
+      try { const p = req?.call(root, { navigationUI: 'hide' }); p?.catch?.(() => {}); } catch { /* not supported */ }
+    } else if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
     setFull(on);
   };
   for (const t of ['fullscreenchange', 'webkitfullscreenchange']) {
     document.addEventListener(t, () => { if (!fsEl()) setFull(false); });
   }
-  document.addEventListener('keydown', ev => {
-    if (ev.key !== 'Escape' || document.activeElement === $('q')) return;
-    if (timeline.selected) timeline.select(null);
-    else if (timeline.view && timeline.root && timeline.root !== timeline.view) timeline.setView(timeline.root);
-    else if (timeline.view) timeline.setView(null);
-  });
+  // Opened from the home screen, the atlas already fills the screen.
+  if (matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) $('full').hidden = true;
 
   window.addEventListener('hashchange', fromHash);
   if (location.hash) fromHash();
-  else { timeline.setCursor(-500); sync(); }
+  else sync();
 }
 
 start().catch(err => {

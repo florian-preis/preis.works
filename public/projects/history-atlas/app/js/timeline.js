@@ -1,36 +1,36 @@
-import { NOW, START, logScale, linearScale, fmt, fmtRange } from './scale.js';
+import { NOW, START, OFFSET, fmt, fmtRange } from './scale.js';
 
-const MAX_ZOOM = 16;   // the overview can be stretched up to 16 times its fitted width
-const STEP = 1.6;      // one press of + or −
-const HEAD = 22;       // region name above its rows
-const MIN_LABEL = 200; // a label may run past a short bar up to this width, so most names show in full
+// One zoomable timeline. Position follows the log of years before present, so the whole of human
+// history fits on one screen; zooming in narrows the window and the scale becomes nearly linear
+// locally. What is drawn depends on the zoom and on the place in time: eras always, sub-periods once
+// their era is wide enough, and events and people in three levels of detail as they get room.
+// Rows are packed from what is on screen only, so a crowded century elsewhere leaves no gaps here.
+
+const T = y => -Math.log(NOW + OFFSET - y);
+const Y = t => NOW + OFFSET - Math.exp(-t);
+const T0 = T(START);
+const T1 = T(NOW);
+const MIN_YPP = 0.012;  // deepest zoom, in years per pixel
+const HEAD = 26;        // region name above its rows
+const MIN_LABEL = 200;  // a label may run past a short bar up to this width
+const PART_AT = 300;    // era width (px) at which its sub-periods appear
+const RANK_AT = [0, 560, 1300, 2800]; // room (px) needed for events and people of rank 1, 2, 3
 const coarse = matchMedia('(pointer: coarse)').matches;
-// Row height and approximate character width for each kind of item. Touch screens get taller rows.
 const GROUP = coarse ? {
-  era: { row: 38, char: 8.4 },
-  part: { row: 32, char: 7.9 },
-  event: { row: 32, char: 7.9 },
-  person: { row: 32, char: 7.9 },
+  era: { row: 40, char: 8.4 }, part: { row: 32, char: 7.9 }, event: { row: 32, char: 7.9 }, person: { row: 32, char: 7.9 },
 } : {
-  era: { row: 32, char: 7.1 },
-  part: { row: 24, char: 6.7 },
-  event: { row: 24, char: 6.7 },
-  person: { row: 24, char: 6.7 },
+  era: { row: 34, char: 7.4 }, part: { row: 26, char: 6.9 }, event: { row: 26, char: 6.9 }, person: { row: 26, char: 6.9 },
 };
+const TICK_STEPS = [50000, 10000, 5000, 1000, 500, 100, 50, 10, 5, 1]; // each divides the one before, so steps never mix oddly
+const MINI_TICKS = [-50000, -20000, -10000, -5000, -3000, -1000, 1, 1000, 1500, 1800, 1900, 2000];
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const endOf = r => (r.end == null ? r.start : r.end);
+const endOf = r => (r.end == null ? r.start : Math.min(r.end, NOW));
 const byStart = (a, b) => a.start - b.start || endOf(b) - endOf(a);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const ease = k => 1 - (1 - k) ** 3;
 
-// The era view shows the era plus a margin on each side.
-export function periodOf(e) {
-  const pad = Math.max(10, Math.round((Math.min(e.end, NOW) - e.start) * 0.08));
-  return [Math.max(START, e.start - pad), Math.min(NOW, e.end + pad)];
-}
-
-export function createTimeline({ track, scroller, regions, eras, events, people, links, slices, onChange }) {
-  const stage = scroller.parentElement;
+export function createTimeline({ track, scroller, mini, regions, eras, events, people, links, slices, panelWidth, onChange }) {
   const all = new Map();
   for (const r of eras) all.set(r.id, { type: 'era', rec: r });
   for (const r of events) all.set(r.id, { type: 'event', rec: r });
@@ -39,22 +39,43 @@ export function createTimeline({ track, scroller, regions, eras, events, people,
   for (const r of slices) all.set(r.id, { type: 'slice', rec: r });
   for (const e of eras) for (const p of e.parts || []) if (p.id) all.set(p.id, { type: 'part', rec: p, era: e });
 
-  // base: fitted width, taken from the whole stage so that opening the side panel never rescales the timeline.
-  // f: stretch of the overview. view: the era or sub-period looked at (null for the overview); root: its era.
-  const s = { base: 0, W: 0, f: 1, backF: 1, cy: -500, sel: null, view: null, root: null, sc: logScale, els: [] };
-  const baseWidth = () => Math.max(stage.clientWidth, 960);
-  const px = y => s.sc.toFrac(y) * s.W;
-  const inView = r => endOf(r) >= s.sc.a && r.start <= s.sc.b;
+  // The era an event or person belongs to in a region: the era there that overlaps it most.
+  const home = new Map();
+  const homeOf = (rec, region) => {
+    const key = rec.id + '|' + region;
+    if (!home.has(key)) {
+      const a = rec.start;
+      const b = Math.max(endOf(rec), a + 1);
+      let best = null;
+      let bestOv = -Infinity;
+      for (const e of eras) {
+        if (e.region !== region) continue;
+        const ov = Math.min(b, endOf(e)) - Math.max(a, e.start);
+        if (ov > bestOv || (ov === bestOv && best && endOf(e) - e.start < endOf(best) - best.start)) { best = e; bestOv = ov; }
+      }
+      home.set(key, best);
+    }
+    return home.get(key);
+  };
 
-  // Levels of detail: events and people carry a rank (1 headline, 2 notable, 3 detail).
-  // The era view at its fitted width shows rank 1; each zoom step of about 2.2 times reveals the next rank.
-  function maxRank() {
-    if (!s.root) return 0;
-    const [ra, rb] = periodOf(s.root);
-    const fitted = (rb - ra) / s.base;
-    const cur = (s.sc.b - s.sc.a) / s.W;
-    return 1 + Math.max(0, Math.floor(Math.log(fitted / cur) / Math.log(2.2) + 0.35));
+  const s = { v0: T0, v1: T1, W: 0, sel: null, cy: -500, eraPos: new Map(), anim: 0 };
+  const X = y => ((T(clamp(y, START, NOW)) - s.v0) / (s.v1 - s.v0)) * s.W;
+  const yAtX = x => Y(s.v0 + (x / s.W) * (s.v1 - s.v0));
+  const ypp = y => ((s.v1 - s.v0) / s.W) * (NOW + OFFSET - y);
+  const usable = () => s.W - (s.sel ? panelWidth() : 0);
+  const minSpanAt = y => (MIN_YPP * s.W) / (NOW + OFFSET - y);
+
+  // Room an event or person has: the on-screen width of its era, capped by a window that scales with
+  // how long ago it was, so that very long eras do not unlock their details at the overview.
+  function room(rec, region) {
+    const e = homeOf(rec, region);
+    const mid = (rec.start + endOf(rec)) / 2;
+    const cap = 0.6 * (NOW + OFFSET - mid);
+    const w1 = X(Math.min(NOW, mid + cap / 2)) - X(mid - cap / 2);
+    const w2 = e ? X(endOf(e)) - X(e.start) : w1;
+    return Math.min(w1, w2);
   }
+  const shown = (rec, region) => rec.id === s.sel || room(rec, region) >= RANK_AT[rec.rank || 1];
 
   // Places items in as few rows as possible without overlapping bars or labels.
   function pack(list, type, top) {
@@ -62,38 +83,72 @@ export function createTimeline({ track, scroller, regions, eras, events, people,
     const rows = [];
     const html = list.map(it => {
       const point = it.end == null;
-      const x0 = px(it.start);
-      const x1 = px(endOf(it));
-      let x = Math.max(0, x0);
-      let w = Math.max(3, Math.min(s.W, x1) - x);
-      if (point) { x = x0 - 4; w = 8; }
-      const lw = Math.min(it.name.length * g.char + 4, Math.max(w, MIN_LABEL));
+      const x0 = X(it.start);
+      const x1 = X(endOf(it));
+      let x = Math.max(-2, x0);
+      let w = Math.max(3, Math.min(s.W + 2, x1) - x);
+      if (point) { x = x0 - 5; w = 10; }
+      const lw = Math.min(it.name.length * g.char + 6, Math.max(w, MIN_LABEL));
+      const lx = Math.max(x, 8);
       let row = rows.findIndex(edge => edge <= x);
-      if (row < 0) { row = rows.length; rows.push(0); }
-      rows[row] = Math.max(x + w, x + lw) + 14;
+      if (row < 0) { row = rows.length; rows.push(-Infinity); }
+      rows[row] = Math.max(x + w, lx + lw) + 14;
+      const y = top + row * g.row;
+      if (type === 'era') s.eraPos.set(it.key, { x0: x, x1: x + w, y: y + (coarse ? 27 : 24) });
+      const on = !point && it.start <= s.cy && endOf(it) > s.cy;
       const cls = [
-        'it', type, it.cls, point && 'pt',
-        !point && (it.startApprox || x0 < 0) && 'fs',
-        !point && (it.endApprox || x1 > s.W) && 'fe',
+        'it', type, point && 'pt', on && 'on',
+        !point && (it.startApprox || x0 < -2) && 'fs',
+        !point && (it.endApprox || x1 > s.W + 2) && 'fe',
         s.sel === it.key && 'sel',
       ].filter(Boolean).join(' ');
-      return `<button class="${cls}" data-id="${esc(it.key)}" data-x="${x}" data-w="${w}" data-lw="${lw}" data-s="${it.start}" data-e="${endOf(it)}" style="left:${x}px;top:${top + row * g.row}px;width:${w}px" aria-label="${esc(it.name)}, ${esc(fmtRange(it))}"><span class="lb" style="max-width:${lw}px">${esc(it.name)}</span><span class="ln"></span></button>`;
+      const shift = lx - x;
+      return `<button class="${cls}" data-id="${esc(it.key)}" style="left:${x}px;top:${y}px;width:${w}px" aria-label="${esc(it.name)}, ${esc(fmtRange(it))}"><span class="lb" style="max-width:${lw}px${shift > 0 ? `;transform:translateX(${shift}px)` : ''}">${esc(it.name)}</span><span class="ln"></span></button>`;
     }).join('');
     return { html, h: rows.length * g.row };
   }
 
+  // Year labels: round numbers first, as many as fit.
+  function ticks() {
+    const ya = yAtX(0);
+    const yb = yAtX(s.W);
+    const gap = coarse ? 96 : 88;
+    const xs = [];
+    const out = [];
+    const free = x => xs.every(v => Math.abs(v - x) >= gap);
+    for (const st of TICK_STEPS) {
+      if ((yb - ya) / st > 4000) continue;
+      for (let y = Math.ceil(ya / st) * st; y <= yb; y += st) {
+        const yy = y === 0 ? 1 : y;
+        if (yy > NOW) break;
+        const x = X(yy);
+        // A label at this step only where its neighbours at the same step are far enough away.
+        if (x < 0 || x > s.W || X(Math.min(NOW, yy + st)) - x < gap || !free(x)) continue;
+        xs.push(x);
+        out.push([yy, x]);
+      }
+    }
+    return out.sort((a, b) => a[1] - b[1]);
+  }
+
   function render() {
-    const tk = s.sc.ticks(s.W);
-    const edge = x => (x < 30 ? ' first' : x > s.W - 30 ? ' last' : '');
-    // Time slices sit on the axis as small markers at their anchor dates.
-    const marks = slices.filter(sl => sl.start >= s.sc.a && sl.start <= s.sc.b)
-      .map(sl => `<button class="sk${s.sel === sl.id ? ' sel' : ''}" data-id="${esc(sl.id)}" style="left:${px(sl.start)}px" aria-label="${esc(sl.name)}" title="${esc(sl.name)}"></button>`).join('');
-    let html = `<div class="axis">${tk.map(([y, x]) => `<span class="tk${edge(x)}" style="left:${x}px">${esc(fmt(y))}</span>`).join('')}${marks}<span class="ctag" id="ctag" title="Drag to move the date line"></span></div>`;
+    s.W = scroller.clientWidth;
+    if (!s.W) return;
+    s.eraPos.clear();
+    const inView = r => X(endOf(r)) >= -40 && X(r.start) <= s.W + 40;
+    const tk = ticks();
+    const edge = x => (x < 34 ? ' first' : x > s.W - 34 ? ' last' : '');
+    // Time slices (the world at one date) sit on the axis as small globes.
+    const marks = slices.filter(sl => X(sl.start) >= 6 && X(sl.start) <= s.W - 6)
+      .map(sl => `<button class="sk${s.sel === sl.id ? ' sel' : ''}" data-id="${esc(sl.id)}" style="left:${X(sl.start)}px" aria-label="${esc(sl.name)}" title="${esc(sl.name)}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><ellipse cx="8" cy="8" rx="2.6" ry="6.2"/><path d="M1.8 8h12.4"/></svg></button>`).join('');
+    const cx = X(s.cy);
+    const cyIn = cx >= 0 && cx <= s.W;
+    const tagX = clamp(cx, 0, s.W);
+    const tagDir = cx < 0 ? ' left first' : cx > s.W ? ' right last' : cx < 60 ? ' first' : cx > s.W - 60 ? ' last' : '';
+    let html = `<div class="axis">${tk.map(([y, x]) => `<span class="tk${edge(x)}" style="left:${x}px">${esc(fmt(y))}</span>`).join('')}${marks}<button class="ctag${tagDir}" id="ctag" style="left:${tagX}px" aria-label="Date line at ${esc(fmt(s.cy))}">${esc(fmt(s.cy))}</button></div>`;
     html += tk.map(([, x]) => `<div class="gl" style="left:${x}px"></div>`).join('');
 
-    const mr = maxRank();
-    const shown = x => (x.rank || 1) <= mr || x.id === s.sel;
-    for (const r of regions) {
+    regions.forEach((r, ri) => {
       const own = eras.filter(e => e.region === r.id && inView(e)).sort(byStart);
       let top = HEAD;
       let body = '';
@@ -101,364 +156,332 @@ export function createTimeline({ track, scroller, regions, eras, events, people,
         if (!list.length) return;
         const p = pack(list, type, top);
         body += p.html;
-        top += p.h + (type === 'era' ? 2 : 4);
+        top += p.h + (type === 'era' ? 2 : 6);
       };
-      add(own.map(e => ({ ...e, key: e.id, cls: `k-${e.kind}` })), 'era');
-      if (s.view) {
-        add(own.flatMap(e => (e.parts || []).map(p => ({ ...p, key: p.id || e.id }))).filter(inView).sort(byStart), 'part');
-        const evs = events.filter(e => e.regions.includes(r.id) && inView(e));
-        const pps = people.filter(p => p.region === r.id && inView(p));
-        add(evs.filter(shown).map(e => ({ ...e, key: e.id, cls: `t-${e.type}` })).sort(byStart), 'event');
-        add(pps.filter(shown).map(p => ({ ...p, key: p.id })).sort(byStart), 'person');
-      }
-      const h = Math.max(top, HEAD + (s.view ? 8 : 32));
-      html += `<section class="lane" style="height:${h}px"><h2 class="rname">${esc(r.name)}</h2>${body}</section>`;
-    }
-    html += '<div class="cur" id="cur"></div><svg class="links" id="links" aria-hidden="true"></svg>';
-
-    track.style.width = `${s.W}px`;
-    track.classList.toggle('period', !!s.view);
+      add(own.map(e => ({ ...e, key: e.id })), 'era');
+      const wide = own.filter(e => (e.parts || []).some(p => p.id === s.sel) || room({ id: e.id, start: e.start, end: e.end }, r.id) >= PART_AT);
+      add(wide.flatMap(e => (e.parts || []).filter(p => p.id).map(p => ({ ...p, key: p.id }))).filter(inView).sort(byStart), 'part');
+      add(events.filter(e => e.regions.includes(r.id) && inView(e) && shown(e, r.id)).map(e => ({ ...e, key: e.id })).sort(byStart), 'event');
+      add(people.filter(p => p.region === r.id && inView(p) && shown(p, r.id)).map(p => ({ ...p, key: p.id })).sort(byStart), 'person');
+      html += `<section class="lane${ri % 2 ? ' alt' : ''}" style="height:${top + 10}px"><h2 class="rname">${esc(r.name)}</h2>${body}</section>`;
+    });
+    html += `<div class="cur${cyIn ? '' : ' off'}" id="cur" style="left:${cx}px"></div><svg class="links" id="links" aria-hidden="true"></svg>`;
     track.innerHTML = html;
-    s.els = [...track.querySelectorAll('.it')].map(el => ({
-      el, lb: el.firstChild, id: el.dataset.id,
-      x: +el.dataset.x, w: +el.dataset.w, lw: +el.dataset.lw, s: +el.dataset.s, e: +el.dataset.e,
-    }));
-    placeCursor();
     drawLinks();
+    drawMini();
   }
 
-  // Links between regions are drawn only for the open era (all its links) or the open link:
-  // a thin vertical line at a year inside the link's span, with a dot on each era it connects.
+  // Links between regions are drawn for the selected era (all its links) or the selected link.
   function drawLinks() {
     const svg = track.querySelector('#links');
-    if (!svg) return;
     const hit = all.get(s.sel);
-    const shown = hit?.type === 'link' ? [hit.rec] : hit?.type === 'era' ? links.filter(l => l.eras.includes(hit.rec.id)) : [];
-    const linked = new Set(shown.flatMap(l => l.eras));
-    for (const it of s.els) it.el.classList.toggle('lk', linked.has(it.id) && it.id !== s.sel && it.el.classList.contains('era'));
-    const base = track.getBoundingClientRect();
+    const list = hit?.type === 'link' ? [hit.rec] : hit?.type === 'era' ? links.filter(l => l.eras.includes(hit.rec.id)) : [];
+    const linked = new Set(list.flatMap(l => l.eras));
+    for (const el of track.querySelectorAll('.it.era')) el.classList.toggle('lk', linked.has(el.dataset.id) && el.dataset.id !== s.sel);
+    const laneTop = [...track.querySelectorAll('.lane')].map(l => l.offsetTop);
     const pos = id => {
-      const el = track.querySelector(`.it.era[data-id="${CSS.escape(id)}"]`);
-      if (!el) return null;
-      const r = el.querySelector('.ln').getBoundingClientRect();
-      return { y: r.top - base.top + r.height / 2, x0: r.left - base.left, x1: r.right - base.left };
+      const e = all.get(id)?.rec;
+      const p = s.eraPos.get(id);
+      if (!e || !p) return null;
+      return { ...p, y: p.y + laneTop[regions.findIndex(r => r.id === e.region)] };
     };
-    const fr = y => s.sc.toFrac(y);
     let out = '';
-    // Several links of one era are spread across the part of the era they share, so their lines do not overlap.
-    shown.forEach((l, i) => {
-      let a = Math.max(l.start, s.sc.a);
-      let b = Math.min(l.end, NOW, s.sc.b);
-      if (hit.type === 'era') { a = Math.max(a, hit.rec.start); b = Math.min(b, hit.rec.end, NOW); }
+    list.forEach((l, i) => {
+      let a = l.start;
+      let b = Math.min(l.end, NOW);
+      if (hit.type === 'era') { a = Math.max(a, hit.rec.start); b = Math.min(b, endOf(hit.rec)); }
       if (a > b) return;
-      const t = hit.type === 'era' ? (i + 1) / (shown.length + 1) : 0.5;
-      const x = px(s.sc.fromFrac(fr(a) + (fr(b) - fr(a)) * t));
+      const k = hit.type === 'era' ? (i + 1) / (list.length + 1) : 0.5;
+      const x = clamp(((T(a) + (T(b) - T(a)) * k - s.v0) / (s.v1 - s.v0)) * s.W, 0, s.W);
       const pts = l.eras.map(pos).filter(Boolean);
       if (pts.length < 2) return;
       const ys = pts.map(p => p.y);
-      out += `<g class="lk-${l.type}"><title>${esc(l.name)}</title><line x1="${x}" x2="${x}" y1="${Math.min(...ys)}" y2="${Math.max(...ys)}"/>`;
+      out += `<g><title>${esc(l.name)}</title><line x1="${x}" x2="${x}" y1="${Math.min(...ys)}" y2="${Math.max(...ys)}"/>`;
       for (const p of pts) {
-        const cx = Math.max(p.x0, Math.min(p.x1, x));
-        if (cx !== x) out += `<line class="reach" x1="${x}" x2="${cx}" y1="${p.y}" y2="${p.y}"/>`;
-        out += `<circle cx="${cx}" cy="${p.y}" r="3.5"/>`;
+        const px = clamp(x, p.x0, p.x1);
+        if (px !== x) out += `<line class="reach" x1="${x}" x2="${px}" y1="${p.y}" y2="${p.y}"/>`;
+        out += `<circle cx="${px}" cy="${p.y}" r="4"/>`;
       }
       out += '</g>';
     });
     svg.classList.toggle('one', hit?.type === 'link');
-    svg.setAttribute('height', 0);
     svg.setAttribute('width', s.W);
     svg.setAttribute('height', track.scrollHeight);
     svg.innerHTML = out;
   }
 
-  // Items under the date line are highlighted. Labels of bars that start off screen slide along
-  // so that they stay readable; they never jump to the date line.
-  function placeLabels() {
-    const sl = scroller.scrollLeft;
-    for (const it of s.els) {
-      it.el.classList.toggle('on', it.e > it.s && it.s <= s.cy && it.e > s.cy);
-      const off = Math.min(Math.max(0, sl + 24 - it.x), Math.max(0, it.w - it.lw));
-      it.lb.style.transform = off ? `translateX(${off}px)` : '';
+  // The strip under the header shows all of history, where eras are, and the part on screen.
+  let miniBuilt = 0;
+  function drawMini() {
+    if (!mini) return;
+    const w = mini.clientWidth;
+    const mx = y => ((T(y) - T0) / (T1 - T0)) * w;
+    if (miniBuilt !== w) {
+      miniBuilt = w;
+      let last = -Infinity;
+      const tk = MINI_TICKS.filter(y => { const x = mx(y); if (x - last < 62 || x > w - 34) return false; last = x; return true; });
+      mini.innerHTML = `<div class="mband">${eras.map(e => `<i style="left:${mx(e.start)}px;width:${Math.max(1, mx(endOf(e)) - mx(e.start))}px"></i>`).join('')}</div>${tk.map(y => `<span style="left:${mx(y)}px">${esc(fmt(y))}</span>`).join('')}<div class="win" id="win"></div>`;
     }
+    const win = mini.querySelector('#win');
+    const a = ((s.v0 - T0) / (T1 - T0)) * w;
+    const b = ((s.v1 - T0) / (T1 - T0)) * w;
+    win.style.left = `${a}px`;
+    win.style.width = `${Math.max(8, b - a)}px`;
+    mini.classList.toggle('all', b - a > w - 2);
   }
 
-  function placeCursor() {
-    const x = px(s.cy);
-    const cur = track.querySelector('#cur');
-    const tag = track.querySelector('#ctag');
-    if (!cur) return;
-    cur.style.left = `${x}px`;
-    tag.style.left = `${x}px`;
-    tag.textContent = fmt(s.cy);
-    placeLabels();
+  // Viewport changes keep the window inside the whole range.
+  function setWindow(v0, v1) {
+    const span = v1 - v0;
+    if (span >= T1 - T0) { v0 = T0; v1 = T1; } else {
+      if (v0 < T0) { v0 = T0; v1 = T0 + span; }
+      if (v1 > T1) { v1 = T1; v0 = T1 - span; }
+    }
+    s.v0 = v0;
+    s.v1 = v1;
+  }
+  function windowAround(ta, ax, span) {
+    const ns = clamp(span, minSpanAt(Y(ta)), T1 - T0);
+    return [ta - (ax / s.W) * ns, ta - (ax / s.W) * ns + ns];
+  }
+  function zoomAt(f, ax) {
+    const ta = s.v0 + (ax / s.W) * (s.v1 - s.v0);
+    setWindow(...windowAround(ta, ax, (s.v1 - s.v0) / f));
+    render();
+  }
+  function panBy(dx) {
+    const d = (dx / s.W) * (s.v1 - s.v0);
+    setWindow(s.v0 - d, s.v1 - d);
+    render();
+  }
+  function animateTo([v0, v1], ms = 380) {
+    cancelAnimationFrame(s.anim);
+    const a0 = s.v0;
+    const a1 = s.v1;
+    const t0 = performance.now();
+    const step = now => {
+      const k = ease(Math.min(1, (now - t0) / ms));
+      setWindow(a0 + (v0 - a0) * k, a1 + (v1 - a1) * k);
+      render();
+      if (k < 1) s.anim = requestAnimationFrame(step);
+    };
+    s.anim = requestAnimationFrame(step);
   }
 
-  const visible = x => x > scroller.scrollLeft + 40 && x < scroller.scrollLeft + scroller.clientWidth - 40;
-
-  function setCursor(y, center = false) {
-    s.cy = s.sc.snap(clamp(y, s.sc.a, Math.min(NOW - 1, s.sc.b)));
-    placeCursor();
-    if (center) scroller.scrollLeft = px(s.cy) - scroller.clientWidth / 2;
+  // Zooms so that a record fills the part of the screen not covered by the side panel.
+  function fit(id) {
+    const hit = all.get(id);
+    if (!hit || hit.type === 'slice') return;
+    let a = hit.rec.start;
+    let b = endOf(hit.rec);
+    if (hit.type !== 'link' && hit.rec.end == null) {
+      const e = homeOf(hit.rec, hit.rec.region || hit.rec.regions[0]);
+      const w = e ? Math.max(20, (endOf(e) - e.start) / 3) : 50;
+      a -= w / 2;
+      b += w / 2;
+    }
+    const ta = T(Math.max(START, a));
+    const tb = T(Math.min(NOW, Math.max(b, a + 2)));
+    const roomPx = Math.max(320, s.W - panelWidth());
+    const span = clamp(((tb - ta) * s.W) / (0.84 * roomPx), minSpanAt(Math.min(NOW, b)), T1 - T0);
+    const v0 = (ta + tb) / 2 - (roomPx / 2 / s.W) * span;
+    animateTo([v0, v0 + span]);
   }
 
-  // Scrolls an item into view only if none of it is on screen. The date line stays where it is.
+  // Brings a record on screen if none of it is visible, keeping the zoom.
   function reveal(rec) {
-    if (!inView(rec)) return;
-    const x0 = px(Math.max(rec.start, s.sc.a));
-    const x1 = px(Math.min(endOf(rec), s.sc.b));
-    const l = scroller.scrollLeft;
-    const r = l + scroller.clientWidth;
-    if (x1 < l + 24 || x0 > r - 24) scroller.scrollLeft = (x0 + x1) / 2 - scroller.clientWidth / 2;
+    const x0 = X(rec.start);
+    const x1 = X(endOf(rec));
+    const r = usable();
+    if (x1 >= 24 && x0 <= r - 24) return;
+    const mid = (T(rec.start) + T(endOf(rec))) / 2;
+    const span = s.v1 - s.v0;
+    const v0 = mid - (r / 2 / s.W) * span;
+    animateTo([v0, v0 + span]);
+  }
+
+  // The date line: items it crosses are highlighted. Its year is rounded to suit the zoom.
+  function setCursor(y) {
+    const step = [1, 5, 10, 50, 100, 500, 1000].find(st => st >= ypp(y) * 3) || 1000;
+    s.cy = clamp(Math.round(y / step) * step, START, NOW - 1) || 1;
+    render();
   }
 
   function select(id, quiet = false) {
     const hit = all.get(id);
     s.sel = hit ? id : null;
-    // An item hidden at this level of detail is drawn once it is selected.
-    if (s.view && hit && (hit.type === 'event' || hit.type === 'person') && inView(hit.rec) && !s.els.some(it => it.id === id)) {
-      const l = scroller.scrollLeft;
-      render();
-      scroller.scrollLeft = l;
-    }
-    for (const it of s.els) it.el.classList.toggle('sel', it.id === s.sel);
-    for (const m of track.querySelectorAll('.sk')) m.classList.toggle('sel', m.dataset.id === s.sel);
-    if (hit && hit.type !== 'slice' && hit.type !== 'link') reveal(hit.rec);
-    drawLinks();
-    if (!quiet) onChange();
-  }
-
-  // Switches between the overview (view = null), the view of an era, and the view of one of its sub-periods.
-  function setView(id, quiet = false) {
-    const hit = all.get(id);
-    const rec = hit && (hit.type === 'era' || hit.type === 'part') ? hit.rec : null;
-    const next = rec ? id : null;
-    if (next === s.view) return;
-    if (!s.view) s.backF = s.f;
-    s.view = next;
-    s.root = rec ? (hit.type === 'part' ? hit.era : rec) : null;
-    if (rec) {
-      const [a, b] = periodOf(rec);
-      s.sc = linearScale(a, b);
-      s.W = s.base;
-      if (!(s.cy >= a && s.cy <= b)) s.cy = s.sc.snap((rec.start + Math.min(rec.end, NOW)) / 2);
-    } else {
-      s.sc = logScale;
-      s.f = s.backF;
-      s.W = Math.round(s.base * s.f);
-    }
     render();
-    scroller.scrollLeft = px(s.cy) - scroller.clientWidth / 2;
-    placeLabels();
+    if (hit && hit.type !== 'link' && hit.type !== 'slice') reveal(hit.rec);
     if (!quiet) onChange();
   }
 
-  // Zooms by factor f around a point ax pixels from the left edge of the visible timeline.
-  // In the overview the log scale is stretched. In an era view, zooming in stretches the era;
-  // zooming out past its fitted width widens the dates shown, so the era can be seen in its wider
-  // context without leaving it or losing the selection.
-  function zoomAt(f, ax) {
-    if (!s.W) return;
-    if (!s.view) {
-      const nf = clamp(s.f * f, 1, MAX_ZOOM);
-      if (Math.abs(nf - s.f) < 1e-6) return;
-      const frac = (scroller.scrollLeft + ax) / s.W;
-      s.f = nf;
-      s.W = Math.round(s.base * nf);
-      render();
-      scroller.scrollLeft = frac * s.W - ax;
-    } else {
-      const [pa, pb] = periodOf(all.get(s.view).rec);
-      const per = pb - pa;
-      const widest = Math.min(NOW - START, per * 60);
-      const spp = (s.sc.b - s.sc.a) / s.W;
-      const nspp = clamp(spp / f, per / (s.base * MAX_ZOOM), widest / s.base);
-      if (Math.abs(nspp - spp) / spp < 1e-6) return;
-      const y0 = s.sc.fromFrac((scroller.scrollLeft + ax) / s.W);
-      if (nspp * s.base > per) {
-        const span = nspp * s.base;
-        const a = clamp(y0 - ax * nspp, START, NOW - span);
-        s.sc = linearScale(a, a + span);
-        s.W = s.base;
-        render();
-        scroller.scrollLeft = 0;
-      } else {
-        s.sc = linearScale(pa, pb);
-        s.W = Math.round(per / nspp);
-        render();
-        scroller.scrollLeft = (y0 - pa) / nspp - ax;
-      }
-    }
-    placeLabels();
-  }
+  // Input. One finger or a mouse drags the timeline sideways; vertical drags scroll the lanes.
+  // Two fingers pinch to zoom. A tap selects an item; a tap on empty space closes the side panel or,
+  // when it is closed, moves the date line there. A double tap zooms in; on an item, it fits the item.
+  const ptrs = new Map();
+  let gesture = null;
+  let lastTap = { t: 0, x: 0, id: null };
+  let fling = 0;
+  const local = ev => ev.clientX - scroller.getBoundingClientRect().left;
 
-  // Zoom buttons and keys keep the selected item in place if it is on screen, otherwise the date line, otherwise the centre.
-  function anchor() {
-    const it = s.els.find(x => x.id === s.sel);
-    const l = scroller.scrollLeft;
-    if (it) {
-      const mid = clamp(it.x + Math.min(it.w, scroller.clientWidth) / 2, it.x, it.x + it.w);
-      if (visible(mid)) return mid - l;
-    }
-    if (visible(px(s.cy))) return px(s.cy) - l;
-    return scroller.clientWidth / 2;
-  }
-  const zoomBy = dir => zoomAt(dir > 0 ? STEP : 1 / STEP, anchor());
-
-  // Pointer input. A tap or click selects; scrolling never does. A tap on empty space moves the
-  // date line; with a mouse it can also be dragged. The date tag on the axis can be dragged by touch.
-  const yAt = ev => s.sc.fromFrac((ev.clientX - track.getBoundingClientRect().left) / s.W);
-  let drag = null;
-  let lastType = 'mouse';
-  let lastTap = { id: null, t: 0 };
-  track.addEventListener('pointerdown', ev => {
-    lastType = ev.pointerType;
-    if (ev.target.closest('#ctag')) {
-      drag = ev.pointerId;
-      track.setPointerCapture(ev.pointerId);
-      ev.preventDefault();
-      return;
-    }
-    if (ev.pointerType === 'mouse' && ev.button === 0 && !ev.target.closest('.it, .sk, .rname')) {
-      drag = ev.pointerId;
-      track.setPointerCapture(ev.pointerId);
-      setCursor(yAt(ev));
+  scroller.addEventListener('pointerdown', ev => {
+    if (ev.button > 0) return;
+    cancelAnimationFrame(fling);
+    cancelAnimationFrame(s.anim);
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (ptrs.size === 1) {
+      const onTag = !!ev.target.closest('#ctag');
+      const now = performance.now();
+      gesture = { kind: onTag ? 'tag' : 'tap', x0: ev.clientX, y0: ev.clientY, t0: now, lastX: ev.clientX, lastT: now, vx: 0, target: ev.target, type: ev.pointerType, top: scroller.scrollTop };
+      if (onTag) { scroller.setPointerCapture(ev.pointerId); ev.preventDefault(); }
+    } else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      gesture = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2 };
+      for (const id of ptrs.keys()) { try { scroller.setPointerCapture(id); } catch { /* pointer already gone */ } }
     }
   });
-  track.addEventListener('pointermove', ev => { if (drag === ev.pointerId) setCursor(yAt(ev)); });
-  const release = () => { drag = null; };
-  track.addEventListener('pointerup', release);
-  track.addEventListener('pointercancel', release);
-  track.addEventListener('click', ev => {
-    if (ev.target.closest('#ctag')) return;
-    const it = ev.target.closest('.it, .sk');
+  scroller.addEventListener('pointermove', ev => {
+    if (!ptrs.has(ev.pointerId) || !gesture) return;
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const g = gesture;
+    if (g.kind === 'pinch') {
+      if (ptrs.size !== 2) return;
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mx = (a.x + b.x) / 2;
+      const span = s.v1 - s.v0;
+      const shift = ((mx - g.mx) / s.W) * span;
+      setWindow(s.v0 - shift, s.v1 - shift);
+      zoomAt(d / g.d, mx - scroller.getBoundingClientRect().left);
+      g.d = d;
+      g.mx = mx;
+      return;
+    }
+    if (g.kind === 'tag') { setCursor(yAtX(local(ev))); return; }
+    const dx = ev.clientX - g.x0;
+    const dy = ev.clientY - g.y0;
+    if (g.kind === 'tap' && Math.hypot(dx, dy) > 8) {
+      if (Math.abs(dx) >= Math.abs(dy) * 0.8 || g.type === 'mouse') {
+        g.kind = 'pan';
+        try { scroller.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
+      } else g.kind = 'scroll';
+    }
+    if (g.kind === 'pan') {
+      const now = performance.now();
+      const step = ev.clientX - g.lastX;
+      g.vx = 0.8 * (step / Math.max(1, now - g.lastT)) + 0.2 * g.vx;
+      g.lastX = ev.clientX;
+      g.lastT = now;
+      panBy(step);
+      if (g.type === 'mouse') scroller.scrollTop = g.top - dy;
+    }
+  });
+  const end = ev => {
+    if (!ptrs.has(ev.pointerId)) return;
+    ptrs.delete(ev.pointerId);
+    const g = gesture;
+    if (!g) return;
+    if (g.kind === 'pinch' || g.kind === 'done') { gesture = ptrs.size ? { kind: 'done' } : null; return; }
+    gesture = null;
+    if (ev.type === 'pointercancel') return;
+    // A quick flick keeps the timeline moving for a moment.
+    if (g.kind === 'pan' && Math.abs(g.vx) > 0.15 && performance.now() - g.lastT < 80) {
+      let v = g.vx * 16;
+      const go = () => { v *= 0.93; if (Math.abs(v) < 0.4) return; panBy(v); fling = requestAnimationFrame(go); };
+      fling = requestAnimationFrame(go);
+      return;
+    }
+    if (g.kind !== 'tap' || performance.now() - g.t0 > 600) return;
+    const it = g.target.closest?.('.it, .sk');
+    const x = local(ev);
+    const now = performance.now();
     if (it) {
       const id = it.dataset.id;
-      const now = performance.now();
-      // A second tap on an era or sub-period within 400 ms opens it.
-      if (lastTap.id === id && now - lastTap.t < 400 && ['era', 'part'].includes(all.get(id)?.type)) {
-        lastTap = { id: null, t: 0 };
-        setView(id);
-        return;
-      }
-      lastTap = { id, t: now };
-      if (id !== s.sel) select(id);
+      if (lastTap.id === id && now - lastTap.t < 380) { lastTap = { t: 0 }; fit(id); return; }
+      lastTap = { t: now, x, id };
+      select(id);
       return;
     }
-    if (lastType !== 'mouse' && !ev.target.closest('.rname')) setCursor(yAt(ev));
+    if (g.target.closest?.('#ctag')) return;
+    if (now - lastTap.t < 320 && !lastTap.id && Math.abs(x - lastTap.x) < 30) {
+      lastTap = { t: 0 };
+      const ta = s.v0 + (x / s.W) * (s.v1 - s.v0);
+      animateTo(windowAround(ta, x, (s.v1 - s.v0) / 2.5), 300);
+      return;
+    }
+    lastTap = { t: now, x, id: null };
+    if (s.sel) select(null);
+    else setCursor(yAtX(x));
+  };
+  scroller.addEventListener('pointerup', end);
+  scroller.addEventListener('pointercancel', end);
+  // Keyboard: Enter or Space on a focused item selects it; arrows move the view; + and − zoom.
+  track.addEventListener('click', ev => {
+    if (ev.detail !== 0) return;
+    const it = ev.target.closest('.it, .sk');
+    if (it) select(it.dataset.id);
   });
   track.addEventListener('keydown', ev => {
-    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
-      ev.preventDefault();
-      const step = (ev.shiftKey ? 60 : 12) * (ev.key === 'ArrowLeft' ? -1 : 1);
-      setCursor(s.sc.fromFrac(s.sc.toFrac(s.cy) + step / s.W));
-      if (!visible(px(s.cy))) scroller.scrollLeft = px(s.cy) - scroller.clientWidth / 2;
-    } else if (ev.key === '+' || ev.key === '=') zoomBy(1);
-    else if (ev.key === '-') zoomBy(-1);
-    else if (ev.key === 'Enter' && ['era', 'part'].includes(all.get(s.sel)?.type)) setView(s.sel);
+    const k = ev.key;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { ev.preventDefault(); panBy((k === 'ArrowLeft' ? 1 : -1) * s.W * 0.15); }
+    else if (k === '+' || k === '=') zoomBy(1);
+    else if (k === '-') zoomBy(-1);
   });
-  scroller.addEventListener('scroll', () => requestAnimationFrame(placeLabels), { passive: true });
 
-  // Trackpad pinch and ctrl + wheel zoom smoothly around the pointer.
+  // Wheel: ctrl or a trackpad pinch zooms; sideways scrolling pans; plain vertical scrolling scrolls the lanes.
   scroller.addEventListener('wheel', ev => {
-    if (!ev.ctrlKey) return;
-    ev.preventDefault();
-    zoomAt(Math.exp(-ev.deltaY * 0.01), ev.clientX - scroller.getBoundingClientRect().left);
-  }, { passive: false });
-
-  // Two-finger pinch on touch screens zooms around the fingers and pans with them.
-  let pinch = null;
-  let frame = 0;
-  const two = t => ({
-    d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY),
-    x: (t[0].clientX + t[1].clientX) / 2,
-    y: (t[0].clientY + t[1].clientY) / 2,
-  });
-  // Re-rendering replaces the elements under the fingers, and touch events keep going to those
-  // detached elements, so the move and end listeners are attached to the touched elements too.
-  // Each event is handled once, however many of these elements it reaches.
-  let lastTs = -1;
-  let targets = [];
-  function onMove(ev) {
-    if (!pinch || ev.touches.length !== 2 || ev.timeStamp === lastTs) return;
-    lastTs = ev.timeStamp;
-    ev.preventDefault();
-    const g = two(ev.touches);
-    pinch.f *= g.d / pinch.d;
-    pinch.dx += g.x - pinch.x;
-    pinch.dy += g.y - pinch.y;
-    Object.assign(pinch, { d: g.d, x: g.x, y: g.y });
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      if (!pinch) return;
-      const { f, dx, dy, x } = pinch;
-      pinch.f = 1; pinch.dx = 0; pinch.dy = 0;
-      scroller.scrollLeft -= dx;
-      scroller.scrollTop -= dy;
-      if (Math.abs(f - 1) > 0.002) zoomAt(f, x - scroller.getBoundingClientRect().left);
-    });
-  }
-  function onEnd(ev) {
-    if (ev.touches.length >= 2) return;
-    pinch = null;
-    for (const t of targets) {
-      t.removeEventListener('touchmove', onMove);
-      t.removeEventListener('touchend', onEnd);
-      t.removeEventListener('touchcancel', onEnd);
-    }
-    targets = [];
-  }
-  scroller.addEventListener('touchstart', ev => {
-    if (ev.touches.length !== 2) return;
-    ev.preventDefault();
-    pinch = { ...two(ev.touches), f: 1, dx: 0, dy: 0 };
-    targets = [...new Set([...ev.touches].map(t => t.target).filter(t => t !== scroller))];
-    for (const t of targets) {
-      t.addEventListener('touchmove', onMove, { passive: false });
-      t.addEventListener('touchend', onEnd);
-      t.addEventListener('touchcancel', onEnd);
+    if (ev.ctrlKey) {
+      ev.preventDefault();
+      // A mouse wheel notch (about 100) zooms by about 1.35; a trackpad pinch sends small steps.
+      zoomAt(Math.exp(-ev.deltaY * (Math.abs(ev.deltaY) > 40 ? 0.003 : 0.012)), local(ev));
+    } else if (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
+      ev.preventDefault();
+      panBy(-(ev.shiftKey && !ev.deltaX ? ev.deltaY : ev.deltaX));
     }
   }, { passive: false });
-  scroller.addEventListener('touchmove', onMove, { passive: false });
-  scroller.addEventListener('touchend', onEnd);
-  scroller.addEventListener('touchcancel', onEnd);
-  // Safari's own page zoom would otherwise take over the gesture.
   for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, ev => ev.preventDefault());
 
-  // The timeline is rescaled only when the stage itself changes width (window resize, rotation),
-  // not when the side panel opens or closes.
-  const resize = new ResizeObserver(() => {
-    const b = baseWidth();
-    if (b === s.base) return;
-    const old = s.base;
-    s.base = b;
-    const frac = (scroller.scrollLeft + scroller.clientWidth / 2) / (s.W || 1);
-    if (!s.view) s.W = Math.round(b * s.f);
-    else if (s.W === old) {
-      const mid = (s.sc.a + s.sc.b) / 2;
-      const span = (s.sc.b - s.sc.a) * b / old;
-      const [pa, pb] = periodOf(all.get(s.view).rec);
-      s.sc = span <= pb - pa + 1 ? linearScale(pa, pb) : linearScale(clamp(mid - span / 2, START, NOW - span), clamp(mid - span / 2, START, NOW - span) + span);
-      s.W = b;
-    }
-    render();
-    scroller.scrollLeft = frac * s.W - scroller.clientWidth / 2;
-    placeLabels();
-  });
+  // The minimap: tap to centre the view there, drag to move it.
+  if (mini) {
+    let dragging = false;
+    const moveTo = ev => {
+      const r = mini.getBoundingClientRect();
+      const tm = T0 + ((ev.clientX - r.left) / r.width) * (T1 - T0);
+      const span = s.v1 - s.v0;
+      setWindow(tm - span / 2, tm + span / 2);
+      render();
+    };
+    mini.addEventListener('pointerdown', ev => { dragging = true; mini.setPointerCapture(ev.pointerId); cancelAnimationFrame(s.anim); moveTo(ev); });
+    mini.addEventListener('pointermove', ev => { if (dragging) moveTo(ev); });
+    mini.addEventListener('pointerup', () => { dragging = false; });
+    mini.addEventListener('pointercancel', () => { dragging = false; });
+  }
 
-  s.base = baseWidth();
-  s.W = s.base;
+  // Zoom buttons keep the selected item in place if it is on screen, otherwise the date line, otherwise the centre.
+  function zoomBy(dir) {
+    const it = track.querySelector('.it.sel');
+    let ax = usable() / 2;
+    if (it) {
+      const r = it.getBoundingClientRect();
+      const m = r.left + Math.min(r.width, 200) / 2 - scroller.getBoundingClientRect().left;
+      if (m > 0 && m < usable()) ax = m;
+    } else if (X(s.cy) > 0 && X(s.cy) < s.W) ax = X(s.cy);
+    const ta = s.v0 + (ax / s.W) * (s.v1 - s.v0);
+    animateTo(windowAround(ta, ax, (s.v1 - s.v0) / (dir > 0 ? 1.8 : 1 / 1.8)), 260);
+  }
+
+  new ResizeObserver(() => { if (scroller.clientWidth !== s.W) render(); }).observe(scroller);
+  if (mini) new ResizeObserver(() => { miniBuilt = 0; drawMini(); }).observe(mini);
   render();
-  resize.observe(stage);
+
   return {
     select,
-    setView,
-    setCursor,
+    fit,
     zoomBy,
+    reset: () => animateTo([T0, T1]),
+    setCursor: y => { s.cy = y; render(); },
     lookup: id => all.get(id) || null,
     get selected() { return s.sel; },
-    get view() { return s.view; },
-    get root() { return s.root ? s.root.id : null; },
-    get domain() { return [s.sc.a, s.sc.b]; },
+    get zoomed() { return s.v1 - s.v0 < T1 - T0 - 1e-6; },
   };
 }

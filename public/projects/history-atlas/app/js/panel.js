@@ -43,14 +43,12 @@ function cite(src) {
 function renderSlice(panel, rec, data, onClose) {
   const srcs = (rec.sources || []).map(id => data.source[id]).filter(Boolean);
   panel.innerHTML = `
-    <button class="close" id="close" aria-label="Close">×</button>
+    ${HEAD}
     <h2>${esc(rec.name)}</h2>
     <p class="meta">World population ${esc(rec.population)}</p>
     ${data.regions.filter(r => rec.regions[r.id]).map(r => `<h3>${esc(r.name)}</h3><p>${esc(rec.regions[r.id])}</p>`).join('')}
     ${srcs.length ? `<div class="src">Sources<ol>${srcs.map(x => `<li>${cite(x)}</li>`).join('')}</ol></div>` : ''}`;
-  panel.hidden = false;
-  panel.scrollTop = 0;
-  panel.querySelector('#close').onclick = onClose;
+  open(panel, onClose);
 }
 
 // Artefact pictures with their credit. A picture that fails to load is removed rather than shown broken.
@@ -68,7 +66,7 @@ function picks(items, sub) {
 }
 
 // hit is { type: 'era' | 'part' | 'event' | 'person' | 'link' | 'slice', rec } or null; a part also carries its era.
-export function renderPanel(panel, hit, data, { view, onClose, onView, onPick }) {
+export function renderPanel(panel, hit, data, { onClose, onFit, onPick }) {
   if (!hit) { panel.hidden = true; panel.innerHTML = ''; return; }
   const { type, rec } = hit;
   if (type === 'slice') return renderSlice(panel, rec, data, onClose);
@@ -96,10 +94,10 @@ export function renderPanel(panel, hit, data, { view, onClose, onView, onPick })
   const media = rec.media || [];
   const srcs = (rec.sources || []).map(id => data.source[id]).filter(Boolean);
   panel.innerHTML = `
-    <button class="close" id="close" aria-label="Close">×</button>
+    ${HEAD}
     <h2>${esc(rec.name)}</h2>
     <p class="meta">${meta.filter(Boolean).map(esc).join(' · ')}</p>
-    ${(type === 'era' || type === 'part') && view !== rec.id ? '<button class="go" id="go">Zoom in</button>' : ''}
+    ${type !== 'link' ? '<button class="go" id="go">Zoom to fit</button>' : ''}
     ${rec.summary ? `<p class="sum">${esc(rec.summary)}</p>` : ''}
     ${figures(media.slice(0, 1))}
     ${rec.parties ? `<h3>Sides</h3><p>${esc(list(rec.parties[0]))} against ${esc(list(rec.parties[1]))}</p>` : ''}
@@ -113,10 +111,46 @@ export function renderPanel(panel, hit, data, { view, onClose, onView, onPick })
     ${rec.misconception ? `<div class="note"><h3>Common misconception</h3><p>${esc(rec.misconception)}</p></div>` : ''}
     ${rec.debate && !sec.debates ? `<h3>Still debated</h3><p>${esc(rec.debate)}</p>` : ''}
     ${srcs.length ? `<div class="src">Sources<ol>${srcs.map(x => `<li>${cite(x)}</li>`).join('')}</ol></div>` : ''}`;
+  open(panel, onClose);
+  const go = panel.querySelector('#go');
+  if (go) go.onclick = () => onFit(rec.id);
+  for (const b of panel.querySelectorAll('[data-pick]')) b.onclick = () => onPick(b.dataset.pick);
+}
+
+// The close button sits in a bar that stays at the top while the panel scrolls; on the bottom sheet
+// the bar also carries a grab handle.
+const HEAD = '<div class="phead"><span class="grab" aria-hidden="true"></span><button class="close" id="close" aria-label="Close">×</button></div>';
+
+// Shows the panel. It closes with the button, Esc, a tap on the timeline, a swipe to the right
+// (side panel) or a downward drag on its top bar (bottom sheet).
+function open(panel, onClose) {
   panel.hidden = false;
   panel.scrollTop = 0;
   panel.querySelector('#close').onclick = onClose;
-  const go = panel.querySelector('#go');
-  if (go) go.onclick = () => onView(rec.id);
-  for (const b of panel.querySelectorAll('[data-pick]')) b.onclick = () => onPick(b.dataset.pick);
+  if (panel.dataset.wired) { panel.onClose = onClose; return; }
+  panel.dataset.wired = '1';
+  panel.onClose = onClose;
+  let g = null;
+  panel.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'mouse') return;
+    g = { x: ev.clientX, y: ev.clientY, top: panel.scrollTop, head: !!ev.target.closest('.phead') };
+  });
+  panel.addEventListener('pointermove', ev => {
+    if (!g) return;
+    const dx = ev.clientX - g.x;
+    const dy = ev.clientY - g.y;
+    const sheet = matchMedia('(max-width: 900px)').matches;
+    const off = sheet ? (g.head || g.top <= 0) && dy > 0 ? dy : 0 : dx > 0 && Math.abs(dx) > Math.abs(dy) ? dx : 0;
+    panel.style.transform = off ? (sheet ? `translateY(${off}px)` : `translateX(${off}px)`) : '';
+    g.off = off;
+  });
+  const up = () => {
+    if (!g) return;
+    const done = (g.off || 0) > 90;
+    panel.style.transform = '';
+    g = null;
+    if (done) panel.onClose();
+  };
+  panel.addEventListener('pointerup', up);
+  panel.addEventListener('pointercancel', up);
 }
