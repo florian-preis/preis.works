@@ -2,7 +2,11 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="History atlas">
 <title>World history atlas</title>
 <meta name="description" content="A timeline of world history from 70,000 BCE to today, with ten regions side by side.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -22,6 +26,7 @@
   <div class="zoom" role="group" aria-label="Zoom">
     <button id="zoom-out" aria-label="Zoom out">−</button>
     <button id="zoom-in" aria-label="Zoom in">+</button>
+    <button id="full" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M11 3h6v6M17 3l-6 6M9 17H3v-6M3 17l6-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
   </div>
 </header>

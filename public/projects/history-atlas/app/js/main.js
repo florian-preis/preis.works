@@ -56,6 +56,27 @@ async function start() {
   crumb.onclick = ev => { const b = ev.target.closest('[data-view]'); if (b) timeline.setView(b.dataset.view); };
   $('zoom-in').onclick = () => timeline.zoomBy(1);
   $('zoom-out').onclick = () => timeline.zoomBy(-1);
+
+  // Full screen uses the browser's full-screen mode where it exists (iPad Safari, desktop) and
+  // always hides the title so the timeline gets the whole screen. Esc or the button leaves it.
+  const root = document.documentElement;
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const setFull = on => {
+    document.body.classList.toggle('full', on);
+    $('full').setAttribute('aria-pressed', on);
+    $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+    // Two diagonal arrows: pointing out to enter full screen, pointing in to leave it.
+    $('full').querySelector('path').setAttribute('d', on ? 'M17 9h-6V3M11 9l6-6M3 11h6v6M9 11l-6 6' : 'M11 3h6v6M17 3l-6 6M9 17H3v-6M3 17l6-6');
+  };
+  $('full').onclick = () => {
+    const on = !document.body.classList.contains('full');
+    if (on) (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {});
+    else if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+    setFull(on);
+  };
+  for (const t of ['fullscreenchange', 'webkitfullscreenchange']) {
+    document.addEventListener(t, () => { if (!fsEl()) setFull(false); });
+  }
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape' || document.activeElement === $('q')) return;
     if (timeline.selected) timeline.select(null);

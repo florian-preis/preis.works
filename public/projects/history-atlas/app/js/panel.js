@@ -1,16 +1,24 @@
 import { fmtRange } from './scale.js';
 
-// Sections every full entry can carry, in reading order.
-const SECTIONS = [
-  ['significance', 'Why it matters'],
-  ['power', 'Power'],
-  ['economy', 'Economy'],
-  ['society', 'Society'],
-  ['belief', 'Belief'],
-  ['knowhow', 'Know-how'],
-  ['contacts', 'Contacts'],
-  ['ending', 'End and legacy'],
-];
+// Section headings by kind of entry, in reading order. Entries carry only the sections that apply.
+const SECTIONS = {
+  era: [
+    ['origins', 'Origins'], ['significance', 'Why it matters'], ['power', 'Power'], ['economy', 'Economy'],
+    ['society', 'Society'], ['belief', 'Belief'], ['knowhow', 'Know-how'], ['contacts', 'Contacts'], ['ending', 'End and legacy'],
+  ],
+  part: [
+    ['politics', 'Politics'], ['society', 'Economy and society'], ['culture', 'Culture and belief'],
+    ['turning', 'Turning points'], ['transition', 'Transition'],
+  ],
+  event: [
+    ['background', 'Background'], ['causes', 'Causes'], ['course', 'Course'], ['outcome', 'Outcome'],
+    ['consequences', 'Consequences'], ['evidence', 'Evidence'], ['debates', 'Debates'],
+  ],
+  person: [
+    ['origins', 'Origins'], ['career', 'Career'], ['deeds', 'Works and deeds'], ['ideas', 'Ideas'],
+    ['circle', 'Allies and rivals'], ['death', 'Death'], ['legacy', 'Legacy'], ['evidence', 'Evidence'],
+  ],
+};
 
 export const EVENT_TYPES = {
   war: 'War', battle: 'Battle', treaty: 'Treaty', law: 'Law', politics: 'Politics', invention: 'Invention',
@@ -74,7 +82,18 @@ export function renderPanel(panel, hit, data, { view, onClose, onView, onPick })
   const conn = type === 'era' ? data.links.filter(l => l.eras.includes(rec.id)) : [];
   const joined = type === 'link' ? rec.eras.map(id => data.era[id]).filter(Boolean) : [];
   const sec = rec.sections || {};
-  const parts = SECTIONS.filter(([k]) => sec[k]).map(([k, label]) => `<h3>${label}</h3><p>${esc(sec[k])}</p>`).join('');
+  const body = (SECTIONS[type] || []).filter(([k]) => sec[k]).map(([k, label]) => `<h3>${label}</h3><p>${esc(sec[k])}</p>`).join('');
+  // Eras list their sub-periods and headline events and people; sub-periods list what falls within them.
+  const within = (r, region, maxRank) => {
+    const hits = x => x.start <= r.end && (x.end ?? x.start) >= r.start && (x.rank || 1) <= maxRank;
+    return {
+      evs: data.events.filter(x => x.regions.includes(region) && hits(x)).sort((a, b) => a.start - b.start),
+      pps: data.people.filter(x => x.region === region && hits(x)).sort((a, b) => a.start - b.start),
+    };
+  };
+  const scope = type === 'era' ? within(rec, rec.region, 1) : type === 'part' ? within(rec, hit.era.region, 2) : null;
+  const subs = type === 'era' ? (rec.parts || []).filter(p => p.id) : [];
+  const media = rec.media || [];
   const srcs = (rec.sources || []).map(id => data.source[id]).filter(Boolean);
   panel.innerHTML = `
     <button class="close" id="close" aria-label="Close">×</button>
@@ -82,13 +101,17 @@ export function renderPanel(panel, hit, data, { view, onClose, onView, onPick })
     <p class="meta">${meta.filter(Boolean).map(esc).join(' · ')}</p>
     ${(type === 'era' || type === 'part') && view !== rec.id ? '<button class="go" id="go">Zoom in</button>' : ''}
     ${rec.summary ? `<p class="sum">${esc(rec.summary)}</p>` : ''}
-    ${figures(rec.media)}
+    ${figures(media.slice(0, 1))}
     ${rec.parties ? `<h3>Sides</h3><p>${esc(list(rec.parties[0]))} against ${esc(list(rec.parties[1]))}</p>` : ''}
-    ${parts}
+    ${body}
+    ${subs.length ? `<h3>Sub-periods</h3>${picks(subs, p => fmtRange(p))}` : ''}
+    ${scope?.evs.length ? `<h3>${type === 'era' ? 'Key events' : 'Events'}</h3>${picks(scope.evs, x => fmtRange(x))}` : ''}
+    ${scope?.pps.length ? `<h3>${type === 'era' ? 'Key people' : 'People'}</h3>${picks(scope.pps, x => x.role)}` : ''}
+    ${figures(media.slice(1))}
     ${conn.length ? `<h3>Connections</h3>${picks(conn, l => `${LINK_TYPES[l.type]}, ${fmtRange(l)}`)}` : ''}
     ${joined.length ? `<h3>Connects</h3>${picks(joined, e => `${data.regionName[e.region]}, ${fmtRange(e)}`)}` : ''}
     ${rec.misconception ? `<div class="note"><h3>Common misconception</h3><p>${esc(rec.misconception)}</p></div>` : ''}
-    ${rec.debate ? `<h3>Still debated</h3><p>${esc(rec.debate)}</p>` : ''}
+    ${rec.debate && !sec.debates ? `<h3>Still debated</h3><p>${esc(rec.debate)}</p>` : ''}
     ${srcs.length ? `<div class="src">Sources<ol>${srcs.map(x => `<li>${cite(x)}</li>`).join('')}</ol></div>` : ''}`;
   panel.hidden = false;
   panel.scrollTop = 0;

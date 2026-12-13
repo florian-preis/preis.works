@@ -18,7 +18,20 @@ const say = (id, msg) => problems.push(`${id}: ${msg}`);
 const regionIds = new Set(regions.map(r => r.id));
 const sourceIds = new Set(sources.map(s => s.id));
 const kinds = new Set(['forager', 'culture', 'state', 'colonial', 'modern']);
-const sectionKeys = new Set(['significance', 'power', 'economy', 'society', 'belief', 'knowhow', 'contacts', 'ending']);
+// Section headings differ by kind of entry; the panel shows them in this order.
+const SECTION_KEYS = {
+  era: ['origins', 'significance', 'power', 'economy', 'society', 'belief', 'knowhow', 'contacts', 'ending'],
+  part: ['politics', 'society', 'culture', 'turning', 'transition'],
+  event: ['background', 'causes', 'course', 'outcome', 'consequences', 'evidence', 'debates'],
+  person: ['origins', 'career', 'deeds', 'ideas', 'circle', 'death', 'legacy', 'evidence'],
+};
+const checkSections = (r, kind) => {
+  const keys = new Set(SECTION_KEYS[kind]);
+  for (const [k, v] of Object.entries(r.sections || {})) {
+    if (!keys.has(k)) say(r.id, `unknown ${kind} section "${k}"`);
+    if (typeof v !== 'string' || !v.trim()) say(r.id, `section "${k}" must be text`);
+  }
+};
 const eventTypes = new Set(['war', 'battle', 'treaty', 'law', 'politics', 'invention', 'building', 'religion', 'voyage', 'migration', 'epidemic', 'revolution', 'genocide', 'disaster', 'climate', 'culture']);
 const linkTypes = new Set(['trade', 'conquest', 'migration', 'ideas', 'exchange', 'conflict']);
 const eraById = Object.fromEntries(eras.map(e => [e.id, e]));
@@ -54,14 +67,15 @@ for (const e of eras) {
   common(e);
   if (!regionIds.has(e.region)) say(e.id, `unknown region "${e.region}"`);
   if (!kinds.has(e.kind)) say(e.id, `unknown kind "${e.kind}"`);
-  for (const k of Object.keys(e.sections || {})) if (!sectionKeys.has(k)) say(e.id, `unknown section "${k}"`);
+  checkSections(e, 'era');
   for (const p of e.parts || []) {
     if (!/^pt-[a-z0-9-]+$/.test(p.id || '')) say(e.id, `part "${p.name}" needs an id starting with "pt-"`);
     else if (seen.has(p.id)) say(p.id, 'duplicate id');
     seen.add(p.id);
-    if ((p.summary || p.media) && !(p.sources || []).length) say(p.id || e.id, 'part has text but no sources');
+    if ((p.summary || p.media || p.sections) && !(p.sources || []).length) say(p.id || e.id, 'part has text but no sources');
+    checkSections(p, 'part');
     for (const x of p.sources || []) if (!sourceIds.has(x)) say(p.id || e.id, `unknown source "${x}"`);
-    if (/—/.test([p.name, p.summary].join(' '))) say(p.id || e.id, 'contains an em dash');
+    if (/—/.test([p.name, p.summary, ...Object.values(p.sections || {})].join(' '))) say(p.id || e.id, 'contains an em dash');
     for (const m of p.media || []) if (!/^https:\/\//.test(m.src || '') || !m.title || !m.credit || !m.link) say(p.id || e.id, 'part media needs src, title, credit, and link');
     if (!p.name || !Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start >= p.end) say(e.id, `part "${p.name}" needs a name and whole years, start before end`);
     else if (p.end < e.start || p.start > e.end) say(e.id, `part "${p.name}" does not touch the era`);
@@ -70,6 +84,7 @@ for (const e of eras) {
 for (const ev of events) {
   common(ev, { needEnd: false, prefix: 'ev-' });
   if (!eventTypes.has(ev.type)) say(ev.id, `unknown type "${ev.type}"`);
+  checkSections(ev, 'event');
   if (!Array.isArray(ev.regions) || !ev.regions.length) say(ev.id, 'needs at least one region');
   for (const r of ev.regions || []) if (!regionIds.has(r)) say(ev.id, `unknown region "${r}"`);
   if (ev.parties && !(ev.parties.length === 2 && ev.parties.every(side => Array.isArray(side) && side.length && side.every(x => typeof x === 'string')))) say(ev.id, 'parties must be two lists of names');
@@ -78,6 +93,7 @@ for (const p of people) {
   common(p, { prefix: 'p-' });
   if (!regionIds.has(p.region)) say(p.id, `unknown region "${p.region}"`);
   if (!p.role) say(p.id, 'missing role');
+  checkSections(p, 'person');
   if (p.span && p.span !== 'reign') say(p.id, 'span must be "reign" or left out');
 }
 for (const l of links) {
